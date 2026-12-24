@@ -98,7 +98,8 @@ body.focus header{display:none}body.focus main{padding-top:9px;padding-bottom:35
 .cloze-hint{margin-top:10px;padding-top:10px;border-top:1px dashed #cddad6;color:var(--sub);font-size:.96rem;text-align:left}
 .example-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
 .example-head>p{flex:1}
-.chip{min-height:36px;padding:6px 10px;font-size:.86rem;border-radius:10px}
+.chip{width:auto;min-height:36px;padding:6px 12px;font-size:.86rem;border-radius:10px}
+.card:not(.hero) .progress{background:#e2ece8}
 .speech-bar{padding:14px;gap:10px}
 .speech-bar label{font-size:.85rem}
 .speech-bar select{min-height:38px;padding:6px 28px 6px 10px;font-size:.9rem}
@@ -118,8 +119,8 @@ body.focus header{display:none}body.focus main{padding-top:9px;padding-bottom:35
 .formula-pat{font-size:1.05rem;font-weight:700;color:var(--green)}
 .linked-box{border-top:1px dashed #cddad6;padding-top:12px;margin-top:4px;display:grid;gap:8px}
 .linked-item{padding:10px 12px;border-radius:12px;background:#f4f9f7;border:1px solid var(--line);display:grid;gap:4px}
-.unit-tabs{display:flex;gap:7px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
-.unit-tabs .chip{flex:none;white-space:nowrap}
+.unit-tabs{display:flex;flex-wrap:wrap;gap:7px}
+.unit-tabs .chip{flex:none;width:auto;min-height:38px;padding:7px 14px;font-size:.9rem;white-space:nowrap}
 .formula-item{width:100%;display:grid;gap:6px;text-align:left;justify-items:start;padding:16px 18px}
 .formula-item:hover{border-color:var(--green)}
 .book-crop{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff;display:block}
