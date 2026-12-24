@@ -1,5 +1,5 @@
-const prefix='vm-'+self.registration.scope+'-',cache=prefix+'5'
-const paths=['./','./app.mjs','./progress.mjs','./engine.mjs','./sentence.mjs','./data.mjs','./sync.mjs','./style.css','./books.svg','./manifest.webmanifest','./192.png','./512.png'].map(path=>new URL(path,self.registration.scope).href)
+const prefix='vm-'+self.registration.scope+'-',cache=prefix+'8'
+const paths=['./','./app.mjs','./progress.mjs','./engine.mjs','./sentence.mjs','./speech.mjs','./exam.mjs','./data.mjs','./sync.mjs','./style.css','./books.svg','./manifest.webmanifest','./192.png','./512.png'].map(path=>new URL(path,self.registration.scope).href)
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const target=await caches.open(cache)
  await Promise.all(paths.map(async url=>{
