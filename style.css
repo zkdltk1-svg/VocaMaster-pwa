@@ -112,6 +112,14 @@ body.focus header{display:none}body.focus main{padding-top:9px;padding-bottom:35
 .exam-wrong{border-bottom:1px solid var(--line);padding:10px 0}
 .exam-wrong:last-child{border:0}
 .exam-wrong summary{cursor:pointer;font-weight:600}
+.voca-chips,.link-chips{display:flex;flex-wrap:wrap;gap:6px}
+.voca-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:10px;background:#edf2f0;font-size:.86rem}
+.formula-box{padding:12px 14px;border-radius:13px;background:#eef7f3;border:1px solid #cde4db}
+.formula-pat{font-size:1.05rem;font-weight:700;color:var(--green)}
+.linked-box{border-top:1px dashed #cddad6;padding-top:12px;margin-top:4px;display:grid;gap:8px}
+.linked-item{padding:10px 12px;border-radius:12px;background:#f4f9f7;border:1px solid var(--line);display:grid;gap:4px}
+:root[data-theme="dark"] .voca-chip{background:#203532;color:#d0e6e1}
+:root[data-theme="dark"] .formula-box,:root[data-theme="dark"] .linked-item{background:#132c26;border-color:#264a41}
 
 button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2.5px solid var(--green);outline-offset:2px}
 .kbd-hint{display:none;text-align:center;margin-top:4px;opacity:.85}

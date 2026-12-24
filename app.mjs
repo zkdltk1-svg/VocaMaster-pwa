@@ -3,6 +3,7 @@ import {schedule,choices,shuffle,dueOrder} from './engine.mjs'
 import {buildCloze,canCloze,highlightExample} from './sentence.mjs'
 import {ACCENTS,RATES,loadSpeechPrefs,saveSpeechPrefs,resolveAccent,pickVoice,buildAutoListenQueue,evaluateDictation,hintPattern,pronunciationScore,speechRecognitionCtor} from './speech.mjs'
 import {EXAM_PRESETS,EXAM_KINDS,generateExam,gradeExam,formatClock,recordExamHistory} from './exam.mjs'
+import {SAMPLE_GRAMMAR_PACK,normalizeGrammarPack,readGrammarPack,grammarPackId,emptyGrammarProgress,buildGrammarChoicePrompt,buildWordLookup,findLinkedCards,findSentencesForCard} from './grammar.mjs'
 import {organize,readPack,restore,backup,empty,database,tiers} from './data.mjs'
 import {packIdFor,createSyncController,mergeProgress,sanitizeForUpload,touchStar,touchGoal,touchReviewGoal,touchSession,stampAll} from './sync.mjs'
 const $=s=>document.querySelector(s), main=$('main'), modal=$('dialog')
@@ -60,6 +61,10 @@ let speechPrefs=loadSpeechPrefs(),speechTurn=0,recog=null,pronState=null,dictati
 const examCfg={presetId:'mini',day:'',tier:'',applyFsrs:true}
 let activeExam=null,examResult=null,examHistory=[],examTimer=null
 const examKey=()=>real?'exams:'+packId:'exams:demo'
+let grammarPack=SAMPLE_GRAMMAR_PACK,grammarReal=false,grammarId='sample',gp=emptyGrammarProgress(),wordLookup=new Map()
+const grammarCfg={unit:'',formula:''}
+let grammarSession=null
+const grammarProgKey=()=>grammarReal?'grammarProg:'+grammarId:'grammarProg:sample'
 const cfg={src:'new',mode:'en',day:'',tier:'',count:10}
 const filter={find:'',day:'',tier:'',src:'all',sort:'day',hide:'',max:50}
 const THEME_KEY='vm-theme'
@@ -120,10 +125,13 @@ function renderHighlightedExample(c){
 function detail(c){
  const pr=pronState&&pronState.id===c.id?pronState:null
  const prHtml=pr?`<div class="pron-res ${pr.listening?'':' '+(pr.passed?'ok':'bad')}">${pr.listening?'듣고 있어요… 영어로 말해 보세요':`인식: "${esc(pr.bestTranscript||'—')}" · 유사도 ${pr.score}% (${pr.passed?'통과':'다시 시도'})`}</div>`:''
+ const linkedSentences=findSentencesForCard(c,grammarPack,3)
+ const linkedHtml=linkedSentences.length?`<div class="linked-box"><small><b>연계 구문 예문 (${esc(grammarPack.book_title)})</b></small>${linkedSentences.map(s=>`<div class="linked-item"><div class="between"><small class="tag">공식 ${esc(s.formula||'-')} · #${s.num}</small>${ib('soundGrammarText','sound','구문 예문 듣기',s.id)}</div><p>${highlightExample(s.en,c.en).map(part=>part.type==='hit'?`<mark class="cloze-hit">${esc(part.value)}</mark>`:esc(part.value)).join('')}</p><small>${esc(s.ko)}</small></div>`).join('')}</div>`:''
  return `<div class="stack"><div class="between"><strong class="word">${esc(c.en)}</strong><div class="row">${audio(c)}${slowAudio(c)}${pronBtn(c)}${star(c)}</div></div>
  ${prHtml}
  <div><small class="state">${mastery(row(c))} · 응답 ${row(c)?.reps||0}회 · 오답 ${row(c)?.wrong||0}회</small><small>${esc(c.ipa)} ${esc(c.pos)}</small><h3>${esc(c.ko)}</h3>${esc(c.extra.join(' · '))}</div>
  ${c.example?`<div class="example"><div class="example-head"><p>${renderHighlightedExample(c)}</p>${exampleAudio(c)}</div><p class="muted">${esc(c.translation)}</p></div>`:''}
+ ${linkedHtml}
  ${p.notes?.[c.id]?`<p>${esc(p.notes[c.id])}</p>`:''}</div>`
 }
 function select(k,label,opts,q){
@@ -181,6 +189,9 @@ function home(){
  <div class="pair">${btn('exam',icon('exam')+'토익 모의시험','soft')}${btn('weak','취약 단어 · '+pool({src:'weak'}).length+'개','outline')}</div>
  ${journey()}</div>
  <div class="stack">
+ <section class="card stack"><div class="between"><h2>구문·어법 연계학습</h2><span class="tag">${grammarPack.sentences.length}문장</span></div>
+ <small><b>${esc(grammarPack.book_title)}</b> · 어법 2지선다 ${grammarPack.sentences.filter(s=>s.choice).length}문항 · 단어장 크로스링크</small>
+ <div class="row">${btn('grammar','구문 학습 열기','primary')}${btn('grammarPack','구문 팩 불러오기','outline')}</div></section>
  <section class="card stack"><div class="between"><h2>오늘의 단어</h2><span class="tag">${dayName(c.day)}</span></div>${detail(c)}</section>
  <section class="card stack"><div class="between"><h3>${real?'내 데이터팩':'체험 단어장'}</h3><small>${cards.length.toLocaleString()}개</small></div>
  ${btn('pack',icon('upload')+(real?'데이터팩 업데이트':'내 데이터팩 불러오기'),'outline')}</section></div></div>`
@@ -384,11 +395,80 @@ function study(){
  }
  return `<div class="narrow stack study">${head+body}<small class="kbd-hint">단축키 · 1~4 선택 · Space/Enter 다음·뜻 보기 · R 발음 · E 예문 · H 힌트 · S 즐겨찾기</small></div>`
 }
+function grammarFormulaById(fid){
+ return grammarPack.formulas.find(f=>f.id===fid)||null
+}
+function grammarFilteredSentences(){
+ return grammarPack.sentences.filter(s=>(!grammarCfg.unit||String(s.unit)===String(grammarCfg.unit))&&(!grammarCfg.formula||s.formula===grammarCfg.formula))
+}
+function grammarHubView(){
+ const list=grammarFilteredSentences()
+ const choiceList=list.filter(s=>s.choice)
+ const doneCount=grammarPack.sentences.filter(s=>gp.rows[s.id]?.reps).length
+ const unitOpts=Object.fromEntries([['','전체 Unit'],...grammarPack.units.map(u=>[String(u.unit),`Unit ${u.unit} · ${u.title}`])])
+ const formulasInUnit=grammarPack.formulas.filter(f=>!grammarCfg.unit||String(f.unit)===String(grammarCfg.unit))
+ const formulaOpts=Object.fromEntries([['','전체 해석공식'],...formulasInUnit.map(f=>[f.id,`공식 ${f.id} · ${f.title}`])])
+ const formulaCards=formulasInUnit.slice(0,25).map(f=>{
+   const sents=grammarPack.sentences.filter(s=>s.formula===f.id)
+   const done=sents.filter(s=>gp.rows[s.id]?.reps).length
+   return `<section class="card stack"><div class="between"><h3>공식 ${esc(f.id)} · ${esc(f.title)}</h3><span class="tag">${done} / ${sents.length}</span></div>
+   ${f.pattern?`<div class="formula-box"><div class="formula-pat">${esc(f.pattern)}</div>${f.meaning?`<small>${esc(f.meaning)}</small>`:''}</div>`:''}
+   ${f.grammar_notes?.length?`<small>${f.grammar_notes.map(esc).join(' · ')}</small>`:''}
+   <div class="row">${btn('grammarFormulaRead','문장 해석 ('+sents.length+')','soft',f.id)}${sents.some(s=>s.choice)?btn('grammarFormulaChoice','어법 퀴즈 ('+sents.filter(s=>s.choice).length+')','outline',f.id):''}</div></section>`
+ }).join('')
+ return `<div class="narrow stack">
+ <div class="between"><h1>구문·어법 연계학습</h1>${btn('home','홈으로','outline chip')}</div>
+ <section class="card stack"><div class="between"><div><h3>${esc(grammarPack.book_title)}</h3><small>학습 완료 ${doneCount} / ${grammarPack.sentences.length}문장 · ${grammarReal?'로컬 구문 팩':'체험 구문 팩'}</small></div>${btn('grammarPack',icon('upload')+'구문 팩 불러오기','outline chip')}</div>
+ <div class="pair">${select('gUnit','Unit 범위',unitOpts,{gUnit:grammarCfg.unit})}${select('gFormula','해석공식',formulaOpts,{gFormula:grammarCfg.formula})}</div>
+ <div class="pair">${btn('grammarStartChoice','어법 2지선다 ('+choiceList.length+'문항)','primary')}${btn('grammarStartRead','직독직해 ('+list.length+'문장)','soft')}</div></section>
+ ${formulaCards||`<section class="card stack"><h3>선택 문장 (${list.length}개)</h3>${list.slice(0,20).map(s=>`<div class="entry"><b>#${s.num}</b> ${esc(s.en)}<br><small>${esc(s.ko)}</small></div>`).join('')}</section>`}</div>`
+}
+function grammarRunView(){
+ const gs=grammarSession
+ if(!gs)return grammarHubView()
+ const s=grammarPack.sentences.find(x=>x.id===gs.ids[gs.i])
+ if(!s)return grammarHubView()
+ const f=grammarFormulaById(s.formula)
+ const linked=findLinkedCards(s,cards,wordLookup)
+ const linkedHtml=linked.length?`<div class="stack" style="gap:6px"><small><b>내 VocaMaster 단어장 연계 (${linked.length}개)</b></small><div class="link-chips">${linked.slice(0,8).map(c=>btn('detail',`${esc(c.en)} <small>${dayName(c.day)} · ${mastery(row(c))}</small>`,'soft chip',c.id)).join('')}</div></div>`:''
+ const vocaHtml=s.voca?.length?`<div class="voca-chips">${s.voca.map(v=>`<span class="voca-chip"><b>${esc(v.en)}</b> ${esc(v.ko)}</span>`).join('')}</div>`:''
+ const head=`<div class="between">${btn('grammar','목록으로','outline chip')}<b>${gs.mode==='choice'?'어법 2지선다':'직독직해 훈련'}</b><small>${gs.i+1} / ${gs.ids.length}</small></div>
+ <div class="progress wide"><i style="width:${(gs.i+1)*100/gs.ids.length}%"></i></div>`
+ let body
+ if(gs.mode==='choice'&&!gs.answered){
+   const pr=buildGrammarChoicePrompt(s)
+   const sentHtml=pr.matched
+     ? `<p class="cloze-sent">${pr.parts.map(part=>part.type==='blank'?'<span class="cloze-blank">[ 선택 ]</span>':esc(part.value)).join('')}</p>`
+     : `<p class="cloze-sent">${esc(s.en)}</p>`
+   body=`<div class="card stack"><div class="between"><span class="tag">Unit ${s.unit}${s.formula?' · 공식 '+esc(s.formula):''}</span><small>#${s.num} ${esc(s.source)}</small></div>${sentHtml}
+   ${gs.hintLevel>=1&&vocaHtml?`<div class="cloze-hint">${vocaHtml}</div>`:`<div class="row">${vocaHtml?btn('grammarHint','VOCA 힌트 보기','soft chip'):''}</div>`}</div>
+   <div class="pair">${s.choice.options.map((opt,i)=>btn('grammarPick',`<b>${i+1}</b> ${esc(opt)}`,'outline option',opt)).join('')}</div>`
+ }else if(gs.mode==='read'&&gs.hintLevel<3){
+   body=`<div class="card stack"><div class="between"><span class="tag">Unit ${s.unit}${s.formula?' · 공식 '+esc(s.formula):''}</span><div class="row">${ib('soundGrammarText','sound','문장 듣기',s.id)}${btn('soundGrammarSlow','0.7x','soft chip',s.id)}</div></div>
+   <p class="cloze-sent">${esc(s.en)}</p>
+   ${gs.hintLevel>=1&&vocaHtml?`<div class="cloze-hint">${vocaHtml}</div>`:''}
+   ${gs.hintLevel>=2&&f?`<div class="formula-box"><div class="formula-pat">${esc(f.pattern||f.title)}</div><small>${esc(f.meaning||f.title)}</small></div>`:''}</div>
+   <div class="row">${gs.hintLevel<1&&vocaHtml?btn('grammarHint','1. VOCA 힌트','soft'):''}${gs.hintLevel<2&&f?btn('grammarHintFormula','2. 해석공식 힌트','outline'):''}</div>
+   ${btn('grammarReveal','정답 해석 확인하기','primary')}`
+ }else{
+   const okBanner=gs.mode==='choice'?`<h2 class="${gs.ok?'ok':'bad'} center">${gs.ok?'정답이에요':'다시 확인해 봐요 · 정답: '+esc(s.choice.answer)}</h2>`:''
+   const highlighted=s.choice
+     ? highlightExample(s.en,s.choice.answer).map(part=>part.type==='hit'?`<mark class="cloze-hit">${esc(part.value)}</mark>`:esc(part.value)).join('')
+     : esc(s.en)
+   body=`${okBanner}<section class="card stack"><div class="between"><span class="tag">Unit ${s.unit}${s.formula?' · 공식 '+esc(s.formula):''}</span><div class="row">${ib('soundGrammarText','sound','문장 듣기',s.id)}${btn('soundGrammarSlow','0.7x','soft chip',s.id)}</div></div>
+   <p class="cloze-sent">${highlighted}</p>
+   <p><b>해석</b> · ${esc(s.ko||'해석 없음')}</p>
+   ${f?`<div class="formula-box"><div class="formula-pat">공식 ${esc(f.id)} · ${esc(f.pattern||f.title)}</div><small>${esc(f.meaning||f.title)}</small></div>`:''}
+   ${vocaHtml}${linkedHtml}</section>
+   ${gs.mode==='read'&&!gs.answered?`<div class="pair">${['모름','어려움','기억함','쉬움'].map((v,i)=>btn('grammarGrade',v,i===0?'bad':'soft',String(i+1))).join('')}</div>`:btn('grammarNext',gs.i===gs.ids.length-1?'구문 학습 완료':'다음 문장','primary')}`
+ }
+ return `<div class="narrow stack study">${head+body}</div>`
+}
 function render(){
- document.body.classList.toggle('focus',page==='run'||page==='examRun')
- $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>btn(k,icon(k)+v,page===k||(k==='exam'&&page==='examResult')?'on':'')).join('')
+ document.body.classList.toggle('focus',page==='run'||page==='examRun'||page==='grammarRun')
+ $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>btn(k,icon(k)+v,page===k||(k==='exam'&&page==='examResult')||(k==='study'&&(page==='grammar'||page==='grammarRun'))?'on':'')).join('')
  $('#gear').innerHTML=icon('gear')
- main.innerHTML=({home,study:setup,exam:examSetupView,examRun:examRunView,examResult:examResultView,stats,vocab,run:study})[page]()
+ main.innerHTML=({home,study:setup,exam:examSetupView,examRun:examRunView,examResult:examResultView,grammar:grammarHubView,grammarRun:grammarRunView,stats,vocab,run:study})[page]()
  if(page==='vocab')listing()
 }
 function stop(){
@@ -500,7 +580,7 @@ function settings(){
  <label>하루 새 단어 목표<input required type="number" min="1" max="100" id="goal" value="${p.goal}"></label>
  <label>하루 복습 목표 (0은 자율)<input required type="number" min="0" max="100" id="reviewGoal" value="${reviewGoal(p)}"></label>
  <small>오늘 처음 배운 단어는 새 단어로, 이전에 배운 단어는 복습으로 하루 한 번씩 셉니다. 오답은 같은 세션에서 한 번 더 출제합니다.</small>
- ${btn('goal','목표 저장')+btn('pack','데이터팩 불러오기','outline')}
+ ${btn('goal','목표 저장')+btn('pack','데이터팩 불러오기','outline')+btn('grammarPack','구문·어법 팩 불러오기','outline')}
  <small>텍스트가 포함된 ZIP 또는 text_entries.json을 선택하세요. 파일은 기기에 저장됩니다.</small>
  <div class="sync-box stack"><h3>듣기·발음 설정</h3>${speechControlsBar()}</div>
  <div id="syncBox" class="sync-box stack">${syncSection()}</div>
@@ -508,6 +588,27 @@ function settings(){
  <small>자동 동기화를 연결하지 않으면 기기마다 기록이 따로 저장됩니다. 사이트 데이터를 지우기 전에 백업하세요. 음성 재생은 기기 설정에 따라 온라인 음성을 사용할 수 있습니다.</small>
  ${install?btn('install','홈 화면에 설치'):''}
  <small>브라우저 메뉴 또는 공유에서 ‘홈 화면에 추가’를 선택할 수 있습니다.</small>`)
+}
+function chooseGrammarPack(){
+ const input=document.createElement('input')
+ input.type='file';input.accept='.json'
+ input.onchange=async()=>{
+  const f=input.files[0]
+  if(!f||locked)return
+  locked=true
+  try{
+    message('구문 팩을 확인하고 있어요…')
+    const next=await readGrammarPack(f)
+    const nextId=await grammarPackId(next)
+    if(!confirm(`"${next.book_title}" (${next.sentences.length}문장, 어법 ${next.sentences.filter(s=>s.choice).length}문항)을 불러올까요? 기존 단어장은 그대로 유지됩니다.`))return
+    await db.put({grammarPack:next})
+    grammarPack=next;grammarReal=true;grammarId=nextId
+    gp=await db.get(grammarProgKey())||emptyGrammarProgress()
+    grammarCfg.unit='';grammarCfg.formula=''
+    go('grammar');message('구문·어법 팩을 불러왔습니다.')
+  }catch(e){message(e.message)}finally{locked=false}
+ }
+ input.click()
 }
 function choose(pack){
  const input=document.createElement('input')
@@ -527,6 +628,7 @@ function choose(pack){
       await db.put({cards:next})
       const state=await db.update('book:'+nextId,cur=>cur||empty())
       cards=next;real=true;p=state;index=new Map(cards.map(c=>[c.id,c]))
+      wordLookup=buildWordLookup(cards)
       packId=nextId
       examHistory=await db.get(examKey())||[]
       cfg.day=cfg.tier=filter.tier=filter.day=examCfg.day=examCfg.tier=''
@@ -597,6 +699,60 @@ async function action(a,id){
    break
  }
  case 'pack':case 'import':modal.close();stop();choose(a==='pack');break
+ case 'grammarPack':modal.close();stop();chooseGrammarPack();break
+ case 'grammar':go('grammar');break
+ case 'grammarStartChoice':case 'grammarStartRead':case 'grammarFormulaChoice':case 'grammarFormulaRead':{
+   const isChoice=a.includes('Choice')
+   const list=a.includes('Formula')
+     ? grammarPack.sentences.filter(s=>s.formula===id&&(!isChoice||s.choice))
+     : grammarFilteredSentences().filter(s=>!isChoice||s.choice)
+   if(!list.length)return message(isChoice?'선택한 범위에 어법 2지선다 문항이 없습니다.':'학습할 구문 문장이 없습니다.')
+   grammarSession={mode:isChoice?'choice':'read',ids:list.map(s=>s.id),i:0,hintLevel:0,answered:false,ok:false}
+   go('grammarRun');break
+ }
+ case 'grammarHint':if(grammarSession){grammarSession.hintLevel=Math.max(grammarSession.hintLevel,1);render()}break
+ case 'grammarHintFormula':if(grammarSession){grammarSession.hintLevel=Math.max(grammarSession.hintLevel,2);render()}break
+ case 'grammarReveal':if(grammarSession){grammarSession.hintLevel=3;render()}break
+ case 'grammarPick':{
+   if(!grammarSession||grammarSession.answered)return
+   const s=grammarPack.sentences.find(x=>x.id===grammarSession.ids[grammarSession.i])
+   if(!s?.choice)return
+   const ok=id===s.choice.answer,t=Date.now()
+   grammarSession.answered=true;grammarSession.ok=ok;grammarSession.hintLevel=3
+   gp.rows[s.id]=schedule(gp.rows[s.id],ok?3:1,t)
+   gp.events.push({t,id:s.id,ok})
+   await db.put({[grammarProgKey()]:gp})
+   render();break
+ }
+ case 'grammarGrade':{
+   if(!grammarSession||grammarSession.answered)return
+   const s=grammarPack.sentences.find(x=>x.id===grammarSession.ids[grammarSession.i])
+   if(!s)return
+   const g=Number(id)||3,t=Date.now()
+   grammarSession.answered=true;grammarSession.ok=g>=2
+   gp.rows[s.id]=schedule(gp.rows[s.id],g,t)
+   gp.events.push({t,id:s.id,ok:g>=2})
+   await db.put({[grammarProgKey()]:gp})
+   if(grammarSession.i>=grammarSession.ids.length-1){grammarSession=null;go('grammar');message('구문 학습을 완료했습니다!')}
+   else{grammarSession.i++;grammarSession.hintLevel=0;grammarSession.answered=false;grammarSession.ok=false;render();window.scrollTo(0,0)}
+   break
+ }
+ case 'grammarNext':{
+   if(!grammarSession)return
+   if(grammarSession.i>=grammarSession.ids.length-1){grammarSession=null;go('grammar');message('구문 학습을 완료했습니다!')}
+   else{grammarSession.i++;grammarSession.hintLevel=0;grammarSession.answered=false;grammarSession.ok=false;render();window.scrollTo(0,0)}
+   break
+ }
+ case 'soundGrammarText':{
+   const s=grammarPack.sentences.find(x=>x.id===id)
+   if(s)speakText(s.en)
+   break
+ }
+ case 'soundGrammarSlow':{
+   const s=grammarPack.sentences.find(x=>x.id===id)
+   if(s)speakText(s.en,null,0.7)
+   break
+ }
  case 'export':{
    const link=document.createElement('a')
    link.href=URL.createObjectURL(new Blob([await backup(p)],{type:'application/json'}))
@@ -764,6 +920,8 @@ document.addEventListener('change',e=>{
  }
  if(e.target.id==='themeSelect'){applyTheme(e.target.value);return}
  if(e.target.id==='examFsrs'){examCfg.applyFsrs=e.target.checked;return}
+ if(e.target.dataset.k==='gUnit'){grammarCfg.unit=e.target.value;grammarCfg.formula='';render();return}
+ if(e.target.dataset.k==='gFormula'){grammarCfg.formula=e.target.value;render();return}
  if(e.target.dataset.k){
    const q=page==='vocab'?filter:page==='exam'?examCfg:cfg
    q[e.target.dataset.k]=e.target.value;filter.max=50;render()
@@ -823,6 +981,15 @@ async function boot(){
  const saved=await db.get('cards')
  cards=saved?organize(saved):sample;real=!!saved
  index=new Map(cards.map(c=>[c.id,c]))
+ wordLookup=buildWordLookup(cards)
+ const savedGrammar=await db.get('grammarPack')
+ if(savedGrammar){
+   try{
+     grammarPack=normalizeGrammarPack(savedGrammar);grammarReal=true
+     grammarId=await grammarPackId(grammarPack)
+   }catch{grammarPack=SAMPLE_GRAMMAR_PACK;grammarReal=false;grammarId='sample'}
+ }
+ gp=await db.get(grammarProgKey())||emptyGrammarProgress()
  if(real)packId=await packIdFor(cards)
  p=await db.get(key())
  if(real&&!p){
