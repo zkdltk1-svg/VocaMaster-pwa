@@ -118,6 +118,12 @@ body.focus header{display:none}body.focus main{padding-top:9px;padding-bottom:35
 .formula-pat{font-size:1.05rem;font-weight:700;color:var(--green)}
 .linked-box{border-top:1px dashed #cddad6;padding-top:12px;margin-top:4px;display:grid;gap:8px}
 .linked-item{padding:10px 12px;border-radius:12px;background:#f4f9f7;border:1px solid var(--line);display:grid;gap:4px}
+.unit-tabs{display:flex;gap:7px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+.unit-tabs .chip{flex:none;white-space:nowrap}
+.formula-item{width:100%;display:grid;gap:6px;text-align:left;justify-items:start;padding:16px 18px}
+.formula-item:hover{border-color:var(--green)}
+.book-crop{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff;display:block}
+:root[data-theme="dark"] .book-crop{border-color:#2c4a43;filter:brightness(.94) contrast(1.03)}
 :root[data-theme="dark"] .voca-chip{background:#203532;color:#d0e6e1}
 :root[data-theme="dark"] .formula-box,:root[data-theme="dark"] .linked-item{background:#132c26;border-color:#264a41}
 

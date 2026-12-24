@@ -157,7 +157,9 @@ export function normalizeGrammarPack(raw) {
           title: str(f.title),
           pattern: str(f.pattern),
           meaning: str(f.meaning),
-          grammar_notes: Array.isArray(f.grammar_notes) ? f.grammar_notes.map(str).filter(Boolean) : []
+          grammar_notes: Array.isArray(f.grammar_notes) ? f.grammar_notes.map(str).filter(Boolean) : [],
+          grammar_img: str(f.grammar_img),
+          formula_img: str(f.formula_img)
         }))
     : []
 
@@ -197,6 +199,7 @@ export function normalizeGrammarPack(raw) {
       ko,
       source: str(s.source),
       analysis: str(s.analysis),
+      ans_img: str(s.ans_img),
       choice,
       voca
     })
@@ -214,10 +217,77 @@ export function normalizeGrammarPack(raw) {
   return { format: 'VocaMaster-grammar-1', schema_version: 1, book_title, units, formulas, sentences }
 }
 
+const GRAMMAR_ZIP_LIMIT = 48 * 1024 * 1024
+const decoder = new TextDecoder('utf-8', { fatal: true })
+
+async function unzipGrammarPack(file) {
+  const read = async (start, len) => {
+    check(start >= 0 && start + len <= file.size, 'ZIP 파일 구조가 올바르지 않습니다.')
+    return new DataView(await file.slice(start, start + len).arrayBuffer())
+  }
+  const tail = await read(Math.max(0, file.size - 65557), Math.min(file.size, 65557))
+  let i = tail.byteLength - 22
+  while (i >= 0 && tail.getUint32(i, true) !== 0x06054b50) i--
+  check(i >= 0, 'ZIP 파일을 확인해 주세요.')
+  const n = tail.getUint16(i + 10, true), len = tail.getUint32(i + 12, true)
+  check(len < 16 * 1024 * 1024 && n < 20000, 'ZIP 디렉터리 크기를 초과했습니다.')
+  const dir = await read(tail.getUint32(i + 16, true), len)
+
+  let p = 0
+  let packRaw = null
+  const images = {}
+  for (let j = 0; j < n; j++) {
+    check(dir.getUint32(p, true) === 0x02014b50, '손상된 ZIP 엔트리입니다.')
+    const method = dir.getUint16(p + 10, true)
+    const length = dir.getUint32(p + 20, true)
+    const raw = dir.getUint32(p + 24, true)
+    const size = dir.getUint16(p + 28, true)
+    const name = decoder.decode(new Uint8Array(dir.buffer, p + 46, size))
+    const off = dir.getUint32(p + 42, true)
+    const flags = dir.getUint16(p + 8, true)
+    p += 46 + size + dir.getUint16(p + 30, true) + dir.getUint16(p + 32, true)
+
+    const isJson = name === 'grammar_pack.json'
+    const isImg = /^images\/[\w.-]+\.(?:webp|png|jpe?g)$/i.test(name)
+    if (!isJson && !isImg) continue
+    check([0, 8].includes(method) && length <= GRAMMAR_ZIP_LIMIT && raw <= GRAMMAR_ZIP_LIMIT && !(flags & 1), '지원하지 않는 ZIP 압축 형식입니다.')
+    const h = await read(off, 30)
+    check(h.getUint32(0, true) === 0x04034b50, '손상된 ZIP 파일 헤더입니다.')
+    const start = off + 30 + h.getUint16(26, true) + h.getUint16(28, true)
+    let bytes
+    if (method === 0) {
+      bytes = new Uint8Array(await file.slice(start, start + length).arrayBuffer())
+    } else {
+      const stream = file.slice(start, start + length).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+      const reader = stream.getReader()
+      bytes = new Uint8Array(raw)
+      let at = 0
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        check(at + value.length <= raw, 'ZIP 압축 해제 크기 오류')
+        bytes.set(value, at); at += value.length
+      }
+      check(at === raw, 'ZIP 엔트리 길이 불일치')
+    }
+    if (isJson) {
+      packRaw = JSON.parse(decoder.decode(bytes))
+    } else {
+      const mime = /\.png$/i.test(name) ? 'image/png' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : 'image/webp'
+      images[name] = new Blob([bytes], { type: mime })
+    }
+  }
+  check(packRaw, 'ZIP 안에 grammar_pack.json 파일이 없습니다.')
+  return { pack: normalizeGrammarPack(packRaw), images }
+}
+
 export async function readGrammarPack(file) {
-  check(file && file.size <= 32 * 1024 * 1024, '구문 팩 파일 크기가 너무 큽니다.')
+  check(file && file.size <= GRAMMAR_ZIP_LIMIT, '구문 팩 파일 크기가 너무 큽니다 (최대 48MB).')
+  if (/\.zip$/i.test(file.name || '')) {
+    return unzipGrammarPack(file)
+  }
   const raw = JSON.parse(await file.text())
-  return normalizeGrammarPack(raw)
+  return { pack: normalizeGrammarPack(raw), images: {} }
 }
 
 export async function grammarPackId(pack) {

@@ -62,9 +62,16 @@ const examCfg={presetId:'mini',day:'',tier:'',applyFsrs:true}
 let activeExam=null,examResult=null,examHistory=[],examTimer=null
 const examKey=()=>real?'exams:'+packId:'exams:demo'
 let grammarPack=SAMPLE_GRAMMAR_PACK,grammarReal=false,grammarId='sample',gp=emptyGrammarProgress(),wordLookup=new Map()
-const grammarCfg={unit:'',formula:''}
+let grammarImages={},grammarUrls=new Map(),activeFormulaId=''
+const grammarCfg={unit:'1',formula:''}
 let grammarSession=null
 const grammarProgKey=()=>grammarReal?'grammarProg:'+grammarId:'grammarProg:sample'
+function clearGrammarUrls(){for(const u of grammarUrls.values())URL.revokeObjectURL(u);grammarUrls.clear()}
+function grammarImgUrl(rel){
+ if(!rel||!grammarImages?.[rel])return ''
+ if(!grammarUrls.has(rel))grammarUrls.set(rel,URL.createObjectURL(grammarImages[rel]))
+ return grammarUrls.get(rel)
+}
 const cfg={src:'new',mode:'en',day:'',tier:'',count:10}
 const filter={find:'',day:'',tier:'',src:'all',sort:'day',hide:'',max:50}
 const THEME_KEY='vm-theme'
@@ -402,26 +409,60 @@ function grammarFilteredSentences(){
  return grammarPack.sentences.filter(s=>(!grammarCfg.unit||String(s.unit)===String(grammarCfg.unit))&&(!grammarCfg.formula||s.formula===grammarCfg.formula))
 }
 function grammarHubView(){
- const list=grammarFilteredSentences()
- const choiceList=list.filter(s=>s.choice)
+ const units=grammarPack.units||[]
+ const selectedUnit=grammarCfg.unit||String(units[0]?.unit||1)
+ const list=grammarPack.sentences.filter(s=>String(s.unit)===selectedUnit)
+ const choiceAll=grammarPack.sentences.filter(s=>s.choice)
  const doneCount=grammarPack.sentences.filter(s=>gp.rows[s.id]?.reps).length
- const unitOpts=Object.fromEntries([['','전체 Unit'],...grammarPack.units.map(u=>[String(u.unit),`Unit ${u.unit} · ${u.title}`])])
- const formulasInUnit=grammarPack.formulas.filter(f=>!grammarCfg.unit||String(f.unit)===String(grammarCfg.unit))
- const formulaOpts=Object.fromEntries([['','전체 해석공식'],...formulasInUnit.map(f=>[f.id,`공식 ${f.id} · ${f.title}`])])
- const formulaCards=formulasInUnit.slice(0,25).map(f=>{
+ const hasImgs=Object.keys(grammarImages||{}).length>0
+ const unitTabs=units.map(u=>btn('grammarUnitTab',`Unit ${u.unit}`,String(u.unit)===selectedUnit?'chip primary':'chip outline',String(u.unit))).join('')
+ const curUnitObj=units.find(u=>String(u.unit)===selectedUnit)
+ const formulasInUnit=grammarPack.formulas.filter(f=>String(f.unit)===selectedUnit)
+ const formulaCards=formulasInUnit.map(f=>{
    const sents=grammarPack.sentences.filter(s=>s.formula===f.id)
+   const choicesCnt=sents.filter(s=>s.choice).length
    const done=sents.filter(s=>gp.rows[s.id]?.reps).length
-   return `<section class="card stack"><div class="between"><h3>공식 ${esc(f.id)} · ${esc(f.title)}</h3><span class="tag">${done} / ${sents.length}</span></div>
-   ${f.pattern?`<div class="formula-box"><div class="formula-pat">${esc(f.pattern)}</div>${f.meaning?`<small>${esc(f.meaning)}</small>`:''}</div>`:''}
-   ${f.grammar_notes?.length?`<small>${f.grammar_notes.map(esc).join(' · ')}</small>`:''}
-   <div class="row">${btn('grammarFormulaRead','문장 해석 ('+sents.length+')','soft',f.id)}${sents.some(s=>s.choice)?btn('grammarFormulaChoice','어법 퀴즈 ('+sents.filter(s=>s.choice).length+')','outline',f.id):''}</div></section>`
+   return `<button type="button" class="card formula-item" data-act="grammarOpenFormula" data-id="${esc(f.id)}">
+   <div class="between" style="width:100%"><span class="tag">공식 ${esc(f.id)}</span><small>${done} / ${sents.length}문장${choicesCnt?' · 어법 '+choicesCnt:''}</small></div>
+   <h3>${esc(f.title)}</h3>
+   ${f.pattern?`<div class="formula-pat">${esc(f.pattern)}</div>`:''}
+   ${f.meaning?`<small>${esc(f.meaning)}</small>`:''}</button>`
  }).join('')
  return `<div class="narrow stack">
- <div class="between"><h1>구문·어법 연계학습</h1>${btn('home','홈으로','outline chip')}</div>
- <section class="card stack"><div class="between"><div><h3>${esc(grammarPack.book_title)}</h3><small>학습 완료 ${doneCount} / ${grammarPack.sentences.length}문장 · ${grammarReal?'로컬 구문 팩':'체험 구문 팩'}</small></div>${btn('grammarPack',icon('upload')+'구문 팩 불러오기','outline chip')}</div>
- <div class="pair">${select('gUnit','Unit 범위',unitOpts,{gUnit:grammarCfg.unit})}${select('gFormula','해석공식',formulaOpts,{gFormula:grammarCfg.formula})}</div>
- <div class="pair">${btn('grammarStartChoice','어법 2지선다 ('+choiceList.length+'문항)','primary')}${btn('grammarStartRead','직독직해 ('+list.length+'문장)','soft')}</div></section>
- ${formulaCards||`<section class="card stack"><h3>선택 문장 (${list.length}개)</h3>${list.slice(0,20).map(s=>`<div class="entry"><b>#${s.num}</b> ${esc(s.en)}<br><small>${esc(s.ko)}</small></div>`).join('')}</section>`}</div>`
+ <div class="between"><h1>구문·어법 학습</h1>${btn('home','홈으로','outline chip')}</div>
+ <section class="card stack"><div class="between"><div><h3>${esc(grammarPack.book_title)}</h3><small>완료 ${doneCount} / ${grammarPack.sentences.length}문장${hasImgs?' · 교재 원판 구문분석 포함':' · 체험 구문 팩'}</small></div>${btn('grammarPack',icon('upload')+'구문 팩 (.zip/.json)','outline chip')}</div>
+ ${track(doneCount,grammarPack.sentences.length)}
+ <div class="pair">${btn('grammarStartAllChoice','전체 어법 2지선다 ('+choiceAll.length+')','primary')}${btn('grammarStartUnitRead','Unit '+selectedUnit+' 직독직해 ('+list.length+')','soft')}</div></section>
+ <div class="unit-tabs">${unitTabs}</div>
+ <div class="between"><h2>Unit ${esc(selectedUnit)} · ${esc(curUnitObj?.title||'')}</h2><small>${formulasInUnit.length}개 공식 · 눌러서 개념표 보기</small></div>
+ <div class="stack">${formulaCards}</div></div>`
+}
+function grammarLessonView(){
+ const f=grammarFormulaById(activeFormulaId)||grammarPack.formulas[0]
+ if(!f)return grammarHubView()
+ const sents=grammarPack.sentences.filter(s=>s.formula===f.id)
+ const choicesCnt=sents.filter(s=>s.choice).length
+ const gImg=grammarImgUrl(f.grammar_img)
+ const fImg=grammarImgUrl(f.formula_img)
+ const sentRows=sents.map(s=>{
+   const done=Boolean(gp.rows[s.id]?.reps)
+   const ansImg=grammarImgUrl(s.ans_img)
+   return `<details class="exam-wrong"><summary><span class="tag ${done?'ok':'muted'}">#${s.num}</span> ${esc(s.en)}</summary>
+   <div class="stack" style="margin-top:10px">
+   ${ansImg?`<img class="book-crop" src="${ansImg}" alt="구문 분석 #${s.num}" loading="lazy">`:`<p><b>해석</b> · ${esc(s.ko)}</p>`}
+   <div class="row">${btn('soundGrammarText',icon('sound')+' 문장 듣기','soft chip',s.id)}${btn('soundGrammarSlow','0.7x','outline chip',s.id)}</div>
+   ${s.voca?.length?`<div class="voca-chips">${s.voca.map(v=>`<span class="voca-chip"><b>${esc(v.en)}</b> ${esc(v.ko)}</span>`).join('')}</div>`:''}</div></details>`
+ }).join('')
+ return `<div class="narrow stack">
+ <div class="between">${btn('grammar','← Unit 목록','outline chip')}<span class="tag">Unit ${f.unit} · 공식 ${esc(f.id)}</span></div>
+ <h1>${esc(f.title)}</h1>
+ <section class="card stack">
+ <div class="formula-box stack" style="gap:4px"><div class="formula-pat">${esc(f.pattern||f.title)}</div><p>${esc(f.meaning||'')}</p>${f.grammar_notes?.length?`<small><b>핵심 포인트</b> · ${esc(f.grammar_notes.join(' '))}</small>`:''}</div>
+ ${gImg?`<div class="stack" style="gap:6px"><small><b>교재 그래머 개념 정리</b></small><img class="book-crop" src="${gImg}" alt="그래머 ${esc(f.id)} 개념표"></div>`:''}
+ ${fImg?`<div class="stack" style="gap:6px"><small><b>해석공식 도식</b></small><img class="book-crop" src="${fImg}" alt="해석공식 ${esc(f.id)} 도식"></div>`:''}
+ <div class="pair">${choicesCnt?btn('grammarFormulaChoice','어법 2지선다 ('+choicesCnt+'문항)','primary',f.id):''}${btn('grammarFormulaRead','직독직해 훈련 ('+sents.length+'문장)',choicesCnt?'soft':'primary',f.id)}</div>
+ </section>
+ <section class="card stack"><h3>이 공식의 기출 문장 (${sents.length}개 · 눌러서 구문분석 보기)</h3>${sentRows}</section></div>`
 }
 function grammarRunView(){
  const gs=grammarSession
@@ -429,10 +470,13 @@ function grammarRunView(){
  const s=grammarPack.sentences.find(x=>x.id===gs.ids[gs.i])
  if(!s)return grammarHubView()
  const f=grammarFormulaById(s.formula)
+ const fImg=grammarImgUrl(f?.formula_img)
+ const ansImg=grammarImgUrl(s.ans_img)
  const linked=findLinkedCards(s,cards,wordLookup)
  const linkedHtml=linked.length?`<div class="stack" style="gap:6px"><small><b>내 VocaMaster 단어장 연계 (${linked.length}개)</b></small><div class="link-chips">${linked.slice(0,8).map(c=>btn('detail',`${esc(c.en)} <small>${dayName(c.day)} · ${mastery(row(c))}</small>`,'soft chip',c.id)).join('')}</div></div>`:''
  const vocaHtml=s.voca?.length?`<div class="voca-chips">${s.voca.map(v=>`<span class="voca-chip"><b>${esc(v.en)}</b> ${esc(v.ko)}</span>`).join('')}</div>`:''
- const head=`<div class="between">${btn('grammar','목록으로','outline chip')}<b>${gs.mode==='choice'?'어법 2지선다':'직독직해 훈련'}</b><small>${gs.i+1} / ${gs.ids.length}</small></div>
+ const backAct=gs.returnTo==='lesson'?'grammarBackLesson':'grammar'
+ const head=`<div class="between">${btn(backAct,'목록으로','outline chip')}<b>${gs.mode==='choice'?'어법 2지선다':'직독직해 훈련'}</b><small>${gs.i+1} / ${gs.ids.length}</small></div>
  <div class="progress wide"><i style="width:${(gs.i+1)*100/gs.ids.length}%"></i></div>`
  let body
  if(gs.mode==='choice'&&!gs.answered){
@@ -441,24 +485,25 @@ function grammarRunView(){
      ? `<p class="cloze-sent">${pr.parts.map(part=>part.type==='blank'?'<span class="cloze-blank">[ 선택 ]</span>':esc(part.value)).join('')}</p>`
      : `<p class="cloze-sent">${esc(s.en)}</p>`
    body=`<div class="card stack"><div class="between"><span class="tag">Unit ${s.unit}${s.formula?' · 공식 '+esc(s.formula):''}</span><small>#${s.num} ${esc(s.source)}</small></div>${sentHtml}
-   ${gs.hintLevel>=1&&vocaHtml?`<div class="cloze-hint">${vocaHtml}</div>`:`<div class="row">${vocaHtml?btn('grammarHint','VOCA 힌트 보기','soft chip'):''}</div>`}</div>
+   ${gs.hintLevel>=1&&vocaHtml?`<div class="cloze-hint">${vocaHtml}</div>`:''}
+   ${gs.hintLevel>=2&&f?`<div class="formula-box">${fImg?`<img class="book-crop" src="${fImg}" alt="해석공식 힌트">`:`<div class="formula-pat">${esc(f.pattern||f.title)}</div><small>${esc(f.grammar_notes?.join(' ')||f.meaning)}</small>`}</div>`:''}
+   <div class="row">${gs.hintLevel<1&&vocaHtml?btn('grammarHint','VOCA 힌트','soft chip'):''}${gs.hintLevel<2&&f?btn('grammarHintFormula','공식 힌트','outline chip'):''}</div></div>
    <div class="pair">${s.choice.options.map((opt,i)=>btn('grammarPick',`<b>${i+1}</b> ${esc(opt)}`,'outline option',opt)).join('')}</div>`
  }else if(gs.mode==='read'&&gs.hintLevel<3){
    body=`<div class="card stack"><div class="between"><span class="tag">Unit ${s.unit}${s.formula?' · 공식 '+esc(s.formula):''}</span><div class="row">${ib('soundGrammarText','sound','문장 듣기',s.id)}${btn('soundGrammarSlow','0.7x','soft chip',s.id)}</div></div>
    <p class="cloze-sent">${esc(s.en)}</p>
    ${gs.hintLevel>=1&&vocaHtml?`<div class="cloze-hint">${vocaHtml}</div>`:''}
-   ${gs.hintLevel>=2&&f?`<div class="formula-box"><div class="formula-pat">${esc(f.pattern||f.title)}</div><small>${esc(f.meaning||f.title)}</small></div>`:''}</div>
-   <div class="row">${gs.hintLevel<1&&vocaHtml?btn('grammarHint','1. VOCA 힌트','soft'):''}${gs.hintLevel<2&&f?btn('grammarHintFormula','2. 해석공식 힌트','outline'):''}</div>
-   ${btn('grammarReveal','정답 해석 확인하기','primary')}`
+   ${gs.hintLevel>=2&&f?`<div class="formula-box stack" style="gap:6px">${fImg?`<img class="book-crop" src="${fImg}" alt="해석공식 도식">`:''}<div class="formula-pat">${esc(f.pattern||f.title)}</div><small>${esc(f.meaning||'')}</small></div>`:''}</div>
+   <div class="row">${gs.hintLevel<1&&vocaHtml?btn('grammarHint','1. VOCA 힌트','soft'):''}${gs.hintLevel<2&&f?btn('grammarHintFormula','2. 해석공식 도식','outline'):''}</div>
+   ${btn('grammarReveal','3. 구문 분석 · 정답 해석 보기','primary')}`
  }else{
    const okBanner=gs.mode==='choice'?`<h2 class="${gs.ok?'ok':'bad'} center">${gs.ok?'정답이에요':'다시 확인해 봐요 · 정답: '+esc(s.choice.answer)}</h2>`:''
    const highlighted=s.choice
      ? highlightExample(s.en,s.choice.answer).map(part=>part.type==='hit'?`<mark class="cloze-hit">${esc(part.value)}</mark>`:esc(part.value)).join('')
      : esc(s.en)
    body=`${okBanner}<section class="card stack"><div class="between"><span class="tag">Unit ${s.unit}${s.formula?' · 공식 '+esc(s.formula):''}</span><div class="row">${ib('soundGrammarText','sound','문장 듣기',s.id)}${btn('soundGrammarSlow','0.7x','soft chip',s.id)}</div></div>
-   <p class="cloze-sent">${highlighted}</p>
-   <p><b>해석</b> · ${esc(s.ko||'해석 없음')}</p>
-   ${f?`<div class="formula-box"><div class="formula-pat">공식 ${esc(f.id)} · ${esc(f.pattern||f.title)}</div><small>${esc(f.meaning||f.title)}</small></div>`:''}
+   ${ansImg?`<div class="stack" style="gap:6px"><small><b>교재 구문 분석 (S · V · O · 수식) & 해석</b></small><img class="book-crop" src="${ansImg}" alt="구문 분석 #${s.num}"></div>`:`<p class="cloze-sent">${highlighted}</p><p><b>해석</b> · ${esc(s.ko||'해석 없음')}</p>`}
+   ${f?`<div class="formula-box stack" style="gap:4px"><small><b>왜 정답일까? · 공식 ${esc(f.id)} (${esc(f.title)})</b></small><div class="formula-pat">${esc(f.pattern||'')}</div><small>${esc(f.grammar_notes?.join(' ')||f.meaning||'')}</small></div>`:''}
    ${vocaHtml}${linkedHtml}</section>
    ${gs.mode==='read'&&!gs.answered?`<div class="pair">${['모름','어려움','기억함','쉬움'].map((v,i)=>btn('grammarGrade',v,i===0?'bad':'soft',String(i+1))).join('')}</div>`:btn('grammarNext',gs.i===gs.ids.length-1?'구문 학습 완료':'다음 문장','primary')}`
  }
@@ -466,9 +511,9 @@ function grammarRunView(){
 }
 function render(){
  document.body.classList.toggle('focus',page==='run'||page==='examRun'||page==='grammarRun')
- $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>btn(k,icon(k)+v,page===k||(k==='exam'&&page==='examResult')||(k==='study'&&(page==='grammar'||page==='grammarRun'))?'on':'')).join('')
+ $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>btn(k,icon(k)+v,page===k||(k==='exam'&&page==='examResult')||(k==='study'&&(page==='grammar'||page==='grammarLesson'||page==='grammarRun'))?'on':'')).join('')
  $('#gear').innerHTML=icon('gear')
- main.innerHTML=({home,study:setup,exam:examSetupView,examRun:examRunView,examResult:examResultView,grammar:grammarHubView,grammarRun:grammarRunView,stats,vocab,run:study})[page]()
+ main.innerHTML=({home,study:setup,exam:examSetupView,examRun:examRunView,examResult:examResultView,grammar:grammarHubView,grammarLesson:grammarLessonView,grammarRun:grammarRunView,stats,vocab,run:study})[page]()
  if(page==='vocab')listing()
 }
 function stop(){
@@ -591,20 +636,22 @@ function settings(){
 }
 function chooseGrammarPack(){
  const input=document.createElement('input')
- input.type='file';input.accept='.json'
+ input.type='file';input.accept='.zip,.json'
  input.onchange=async()=>{
   const f=input.files[0]
   if(!f||locked)return
   locked=true
   try{
-    message('구문 팩을 확인하고 있어요…')
-    const next=await readGrammarPack(f)
+    message('구문 팩을 불러오고 있어요…')
+    const {pack:next,images:nextImgs}=await readGrammarPack(f)
     const nextId=await grammarPackId(next)
-    if(!confirm(`"${next.book_title}" (${next.sentences.length}문장, 어법 ${next.sentences.filter(s=>s.choice).length}문항)을 불러올까요? 기존 단어장은 그대로 유지됩니다.`))return
-    await db.put({grammarPack:next})
-    grammarPack=next;grammarReal=true;grammarId=nextId
+    const imgCount=Object.keys(nextImgs||{}).length
+    if(!confirm(`"${next.book_title}" (${next.sentences.length}문장, 어법 ${next.sentences.filter(s=>s.choice).length}문항${imgCount?', 구문분석 이미지 '+imgCount+'장':''})을 불러올까요? 기존 단어장은 그대로 유지됩니다.`))return
+    clearGrammarUrls()
+    await db.put({grammarPack:next,grammarImages:nextImgs||{}})
+    grammarPack=next;grammarImages=nextImgs||{};grammarReal=true;grammarId=nextId
     gp=await db.get(grammarProgKey())||emptyGrammarProgress()
-    grammarCfg.unit='';grammarCfg.formula=''
+    grammarCfg.unit=String(next.units[0]?.unit||1);grammarCfg.formula='';activeFormulaId=''
     go('grammar');message('구문·어법 팩을 불러왔습니다.')
   }catch(e){message(e.message)}finally{locked=false}
  }
@@ -701,13 +748,18 @@ async function action(a,id){
  case 'pack':case 'import':modal.close();stop();choose(a==='pack');break
  case 'grammarPack':modal.close();stop();chooseGrammarPack();break
  case 'grammar':go('grammar');break
- case 'grammarStartChoice':case 'grammarStartRead':case 'grammarFormulaChoice':case 'grammarFormulaRead':{
+ case 'grammarUnitTab':grammarCfg.unit=id;render();break
+ case 'grammarOpenFormula':activeFormulaId=id;go('grammarLesson');break
+ case 'grammarBackLesson':go('grammarLesson');break
+ case 'grammarStartAllChoice':case 'grammarStartUnitRead':case 'grammarFormulaChoice':case 'grammarFormulaRead':{
    const isChoice=a.includes('Choice')
    const list=a.includes('Formula')
      ? grammarPack.sentences.filter(s=>s.formula===id&&(!isChoice||s.choice))
-     : grammarFilteredSentences().filter(s=>!isChoice||s.choice)
+     : a==='grammarStartAllChoice'
+       ? grammarPack.sentences.filter(s=>s.choice)
+       : grammarPack.sentences.filter(s=>String(s.unit)===String(grammarCfg.unit||1))
    if(!list.length)return message(isChoice?'선택한 범위에 어법 2지선다 문항이 없습니다.':'학습할 구문 문장이 없습니다.')
-   grammarSession={mode:isChoice?'choice':'read',ids:list.map(s=>s.id),i:0,hintLevel:0,answered:false,ok:false}
+   grammarSession={mode:isChoice?'choice':'read',ids:list.map(s=>s.id),i:0,hintLevel:0,answered:false,ok:false,returnTo:a.includes('Formula')?'lesson':'hub'}
    go('grammarRun');break
  }
  case 'grammarHint':if(grammarSession){grammarSession.hintLevel=Math.max(grammarSession.hintLevel,1);render()}break
@@ -987,7 +1039,9 @@ async function boot(){
    try{
      grammarPack=normalizeGrammarPack(savedGrammar);grammarReal=true
      grammarId=await grammarPackId(grammarPack)
-   }catch{grammarPack=SAMPLE_GRAMMAR_PACK;grammarReal=false;grammarId='sample'}
+     grammarImages=await db.get('grammarImages')||{}
+     grammarCfg.unit=String(grammarPack.units[0]?.unit||1)
+   }catch{grammarPack=SAMPLE_GRAMMAR_PACK;grammarImages={};grammarReal=false;grammarId='sample'}
  }
  gp=await db.get(grammarProgKey())||emptyGrammarProgress()
  if(real)packId=await packIdFor(cards)
