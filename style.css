@@ -124,6 +124,9 @@ body.focus header{display:none}body.focus main{padding-top:9px;padding-bottom:35
 .formula-item{width:100%;display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:6px;text-align:left;padding:18px 20px}
 .formula-item:hover{border-color:var(--green)}
 .book-crop{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff;display:block}
+.explain-box{padding:13px 15px;border-radius:13px;background:#fffbf0;border:1px solid #eadcb4;display:grid;gap:6px;line-height:1.68;font-size:.95rem}
+.explain-box p{white-space:pre-line}
+:root[data-theme="dark"] .explain-box{background:#262115;border-color:#574926;color:#f2e7cc}
 :root[data-theme="dark"] .book-crop{border-color:#2c4a43;filter:brightness(.94) contrast(1.03)}
 :root[data-theme="dark"] .voca-chip{background:#203532;color:#d0e6e1}
 :root[data-theme="dark"] .formula-box,:root[data-theme="dark"] .linked-item{background:#132c26;border-color:#264a41}

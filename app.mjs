@@ -450,6 +450,7 @@ function grammarLessonView(){
    return `<details class="exam-wrong"><summary><span class="tag ${done?'ok':'muted'}">#${s.num}</span> ${esc(s.en)}</summary>
    <div class="stack" style="margin-top:10px">
    ${ansImg?`<img class="book-crop" src="${ansImg}" alt="구문 분석 #${s.num}" loading="lazy">`:`<p><b>해석</b> · ${esc(s.ko)}</p>`}
+   ${s.explain?`<div class="explain-box"><small><b>상세 해설</b></small><p>${esc(s.explain)}</p></div>`:''}
    <div class="row">${btn('soundGrammarText',icon('sound')+' 문장 듣기','soft chip',s.id)}${btn('soundGrammarSlow','0.7x','outline chip',s.id)}</div>
    ${s.voca?.length?`<div class="voca-chips">${s.voca.map(v=>`<span class="voca-chip"><b>${esc(v.en)}</b> ${esc(v.ko)}</span>`).join('')}</div>`:''}</div></details>`
  }).join('')
@@ -503,7 +504,8 @@ function grammarRunView(){
      : esc(s.en)
    body=`${okBanner}<section class="card stack"><div class="between"><span class="tag">Unit ${s.unit}${s.formula?' · 공식 '+esc(s.formula):''}</span><div class="row">${ib('soundGrammarText','sound','문장 듣기',s.id)}${btn('soundGrammarSlow','0.7x','soft chip',s.id)}</div></div>
    ${ansImg?`<div class="stack" style="gap:6px"><small><b>교재 구문 분석 (S · V · O · 수식) & 해석</b></small><img class="book-crop" src="${ansImg}" alt="구문 분석 #${s.num}"></div>`:`<p class="cloze-sent">${highlighted}</p><p><b>해석</b> · ${esc(s.ko||'해석 없음')}</p>`}
-   ${f?`<div class="formula-box stack" style="gap:4px"><small><b>왜 정답일까? · 공식 ${esc(f.id)} (${esc(f.title)})</b></small><div class="formula-pat">${esc(f.pattern||'')}</div><small>${esc(f.grammar_notes?.join(' ')||f.meaning||'')}</small></div>`:''}
+   ${s.explain?`<div class="explain-box"><small><b>이 문장 상세 해설</b></small><p>${esc(s.explain)}</p></div>`:''}
+   ${f?`<div class="formula-box stack" style="gap:4px"><small><b>적용 공식 · 공식 ${esc(f.id)} (${esc(f.title)})</b></small><div class="formula-pat">${esc(f.pattern||'')}</div><small>${esc(f.grammar_notes?.join(' ')||f.meaning||'')}</small></div>`:''}
    ${vocaHtml}${linkedHtml}</section>
    ${gs.mode==='read'&&!gs.answered?`<div class="pair">${['모름','어려움','기억함','쉬움'].map((v,i)=>btn('grammarGrade',v,i===0?'bad':'soft',String(i+1))).join('')}</div>`:btn('grammarNext',gs.i===gs.ids.length-1?'구문 학습 완료':'다음 문장','primary')}`
  }

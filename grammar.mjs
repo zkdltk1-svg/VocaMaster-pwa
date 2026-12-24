@@ -47,6 +47,7 @@ export const SAMPLE_GRAMMAR_PACK = {
       en: 'The schedule for the annual conferences remains flexible.',
       ko: '연례 회의들의 일정은 유동적으로 유지된다.',
       source: '체험 문항',
+      explain: '진짜 주어는 전치사구(for the annual conferences) 앞의 단수 명사 The schedule입니다. 복수 명사 conferences에 속지 않고 단수 동사 remains를 써야 합니다. [끊어읽기] The schedule (일정은) / for the annual conferences (연례 회의들의) / remains flexible (유동적으로 유지된다).',
       choice: { options: ['remain', 'remains'], answer: 'remains' },
       voca: [
         { en: 'schedule', ko: '일정' },
@@ -199,6 +200,7 @@ export function normalizeGrammarPack(raw) {
       ko,
       source: str(s.source),
       analysis: str(s.analysis),
+      explain: str(s.explain),
       ans_img: str(s.ans_img),
       choice,
       voca
