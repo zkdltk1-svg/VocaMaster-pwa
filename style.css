@@ -121,7 +121,7 @@ body.focus header{display:none}body.focus main{padding-top:9px;padding-bottom:35
 .linked-item{padding:10px 12px;border-radius:12px;background:#f4f9f7;border:1px solid var(--line);display:grid;gap:4px}
 .unit-tabs{display:flex;flex-wrap:wrap;gap:7px}
 .unit-tabs .chip{flex:none;width:auto;min-height:38px;padding:7px 14px;font-size:.9rem;white-space:nowrap}
-.formula-item{width:100%;display:grid;gap:6px;text-align:left;justify-items:start;padding:16px 18px}
+.formula-item{width:100%;display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;justify-items:start;gap:6px;text-align:left;padding:18px 20px}
 .formula-item:hover{border-color:var(--green)}
 .book-crop{width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#fff;display:block}
 :root[data-theme="dark"] .book-crop{border-color:#2c4a43;filter:brightness(.94) contrast(1.03)}

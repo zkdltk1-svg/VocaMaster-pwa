@@ -1,4 +1,4 @@
-const prefix='vm-'+self.registration.scope+'-',cache=prefix+'11'
+const prefix='vm-'+self.registration.scope+'-',cache=prefix+'12'
 const paths=['./','./app.mjs','./progress.mjs','./engine.mjs','./sentence.mjs','./speech.mjs','./exam.mjs','./grammar.mjs','./data.mjs','./sync.mjs','./style.css','./books.svg','./manifest.webmanifest','./192.png','./512.png'].map(path=>new URL(path,self.registration.scope).href)
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const target=await caches.open(cache)
