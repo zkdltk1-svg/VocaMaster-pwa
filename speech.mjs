@@ -71,8 +71,35 @@ export function pickVoice(voices, lang) {
 export function sanitizeKoreanForSpeech(ko) {
   return String(ko || '')
     .replace(/~[의를을]?|\bSS?\b|[①-⑳]/g, ' ')
+    .replace(/\(\s*\)/g, ' ')
+    .replace(/\s*[·•;/]\s*/g, ', ')
+    .replace(/\s*,\s*(?:,\s*)+/g, ', ')
+    .replace(/^\s*,\s*|\s*,\s*$/g, '')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+export function koreanSpeechRate(prefs) {
+  return Math.min(1.15, normalizeSpeechPrefs(prefs).rate)
+}
+
+export function buildKoreanMeaningText(card) {
+  if (!card) return ''
+  const raw = [card.ko, ...(Array.isArray(card.extra) ? card.extra : [])]
+  const seen = new Set()
+  const parts = []
+  for (const entry of raw) {
+    const clean = sanitizeKoreanForSpeech(entry)
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    parts.push(clean)
+  }
+  return parts.join(', ')
+}
+
+export function buildKoreanTranslationText(card) {
+  if (!card) return ''
+  return sanitizeKoreanForSpeech(card.translation)
 }
 
 export function buildAutoListenQueue(card, prefs, turnIndex = 0) {
@@ -85,7 +112,7 @@ export function buildAutoListenQueue(card, prefs, turnIndex = 0) {
   }
   const koText = sanitizeKoreanForSpeech(card.ko)
   if (koText) {
-    queue.push({ text: koText, lang: 'ko-KR', rate: Math.min(1.15, p.rate) })
+    queue.push({ text: koText, lang: 'ko-KR', rate: koreanSpeechRate(p) })
   }
   if (p.includeExample && card.example && card.example.trim()) {
     queue.push({ text: card.example.trim(), lang: enLang, rate: p.rate })

@@ -1,7 +1,7 @@
 import {daily,plan,reviewGoal,round,covered,advance,mastery,weak,enqueueRetry,dayGroups} from './progress.mjs'
 import {schedule,choices,shuffle,dueOrder} from './engine.mjs'
 import {buildCloze,canCloze,highlightExample} from './sentence.mjs'
-import {ACCENTS,RATES,loadSpeechPrefs,saveSpeechPrefs,resolveAccent,pickVoice,buildAutoListenQueue,evaluateDictation,hintPattern,pronunciationScore,speechRecognitionCtor} from './speech.mjs'
+import {ACCENTS,RATES,loadSpeechPrefs,saveSpeechPrefs,resolveAccent,pickVoice,koreanSpeechRate,buildKoreanMeaningText,buildKoreanTranslationText,buildAutoListenQueue,evaluateDictation,hintPattern,pronunciationScore,speechRecognitionCtor} from './speech.mjs'
 import {EXAM_PRESETS,EXAM_KINDS,generateExam,gradeExam,formatClock,recordExamHistory} from './exam.mjs'
 import {SAMPLE_GRAMMAR_PACK,normalizeGrammarPack,readGrammarPack,grammarPackId,emptyGrammarProgress,buildGrammarChoicePrompt,buildWordLookup,findLinkedCards,findSentencesForCard} from './grammar.mjs'
 import {organize,readPack,restore,backup,empty,database,tiers} from './data.mjs'
@@ -28,7 +28,7 @@ const paths={
 }
 const icon=(k,on=false)=>`<svg viewBox="0 0 24 24" fill="none" class="${on?'gold':''}" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`
 const btn=(act,label,cls='soft',arg='')=>`<button type="button" data-act="${act}" data-id="${esc(arg)}" class="${cls}">${label}</button>`
-const ib=(act,k,title,id='',on=false)=>`<button type="button" aria-label="${title}" data-act="${act}" data-id="${esc(id)}" class="icon">${icon(k,on)}</button>`
+const ib=(act,k,title,id='',on=false)=>`<button type="button" aria-label="${title}" title="${title}" data-act="${act}" data-id="${esc(id)}" class="icon">${icon(k,on)}</button>`
 const sample=`prepare|준비하다|Please prepare the report by Friday.|금요일까지 보고서를 준비해 주세요.
 attend|참석하다|Will you attend the meeting?|회의에 참석하실 건가요?
 confirm|확인하다|Please confirm your address.|주소를 확인해 주세요.
@@ -123,6 +123,8 @@ function message(s){
 const audio=c=>ib('sound','sound','영어 발음 듣기',c.id)
 const slowAudio=c=>btn('soundSlow','0.7x','soft chip',c.id)
 const exampleAudio=c=>ib('soundExample','sound','예문 듣기',c.id)
+const meaningAudio=c=>buildKoreanMeaningText(c)?ib('soundMeaning','sound','단어 뜻 한국어 듣기',c.id):''
+const translationAudio=c=>buildKoreanTranslationText(c)?ib('soundTranslation','sound','예문 뜻 한국어 듣기',c.id):''
 const pronBtn=c=>speechRecognitionCtor(window)?ib('pronCheck','mic','발음 따라 말하기 체크',c.id):''
 const star=c=>ib('star','star',p.stars[c.id]?'즐겨찾기 해제':'즐겨찾기 추가',c.id,p.stars[c.id])
 const dayName=d=>+d?'DAY '+String(d).padStart(2,'0'):'부록'
@@ -136,8 +138,8 @@ function detail(c){
  const linkedHtml=linkedSentences.length?`<div class="linked-box"><small><b>연계 구문 예문 (${esc(grammarPack.book_title)})</b></small>${linkedSentences.map(s=>`<div class="linked-item"><div class="between"><small class="tag">공식 ${esc(s.formula||'-')} · #${s.num}</small>${ib('soundGrammarText','sound','구문 예문 듣기',s.id)}</div><p>${highlightExample(s.en,c.en).map(part=>part.type==='hit'?`<mark class="cloze-hit">${esc(part.value)}</mark>`:esc(part.value)).join('')}</p><small>${esc(s.ko)}</small></div>`).join('')}</div>`:''
  return `<div class="stack"><div class="between"><strong class="word">${esc(c.en)}</strong><div class="row">${audio(c)}${slowAudio(c)}${pronBtn(c)}${star(c)}</div></div>
  ${prHtml}
- <div><small class="state">${mastery(row(c))} · 응답 ${row(c)?.reps||0}회 · 오답 ${row(c)?.wrong||0}회</small><small>${esc(c.ipa)} ${esc(c.pos)}</small><h3>${esc(c.ko)}</h3>${esc(c.extra.join(' · '))}</div>
- ${c.example?`<div class="example"><div class="example-head"><p>${renderHighlightedExample(c)}</p>${exampleAudio(c)}</div><p class="muted">${esc(c.translation)}</p></div>`:''}
+ <div><small class="state">${mastery(row(c))} · 응답 ${row(c)?.reps||0}회 · 오답 ${row(c)?.wrong||0}회</small><small>${esc(c.ipa)} ${esc(c.pos)}</small><div class="meaning-head"><div><h3>${esc(c.ko)}</h3>${c.extra?.length?`<p class="extra-ko">${esc(c.extra.join(' · '))}</p>`:''}</div>${meaningAudio(c)}</div></div>
+ ${(c.example||c.translation)?`<div class="example">${c.example?`<div class="example-head"><p>${renderHighlightedExample(c)}</p>${exampleAudio(c)}</div>`:''}${c.translation?`<div class="example-head example-ko"><p class="muted">${esc(c.translation)}</p>${translationAudio(c)}</div>`:''}</div>`:''}
  ${linkedHtml}
  ${p.notes?.[c.id]?`<p>${esc(p.notes[c.id])}</p>`:''}</div>`
 }
@@ -396,11 +398,11 @@ function study(){
    body=`<div class="card">${promptHtml}${hintHtml}</div>`+
    [...s.options,'?'].map((id,i)=>btn('pick',`<b>${i+1}</b>${id==='?'?'모르겠음':esc(index.get(id).en)}`,'outline option',id)).join('')
  }else{
-   body=`<div class="card center">${heard?`<div class="row" style="justify-content:center">${btn('sound',icon('sound')+' 다시 듣기','soft',c.id)}${btn('soundSlow','0.7x','outline',c.id)}</div>`:`<span class="word">${esc(en?c.ko:c.en)}</span> ${en?'':audio(c)}`}</div>`+
+   body=`<div class="card center">${heard?`<div class="row" style="justify-content:center">${btn('sound',icon('sound')+' 다시 듣기','soft',c.id)}${btn('soundSlow','0.7x','outline',c.id)}</div>`:`<span class="word">${esc(en?c.ko:c.en)}</span> ${en?meaningAudio(c):audio(c)}`}</div>`+
    [...s.options,'?'].map((id,i)=>btn('pick',`<b>${i+1}</b>${id==='?'?'모르겠음':esc(en?index.get(id).en:index.get(id).ko)}`,'outline option',id)).join('')+
    (heard?btn('fallback','소리가 안 들리면 카드로 전환','muted'):'')
  }
- return `<div class="narrow stack study">${head+body}<small class="kbd-hint">단축키 · 1~4 선택 · Space/Enter 다음·뜻 보기 · R 발음 · E 예문 · H 힌트 · S 즐겨찾기</small></div>`
+ return `<div class="narrow stack study">${head+body}<small class="kbd-hint">단축키 · 1~4 선택 · Space/Enter 다음·뜻 보기 · R 발음 · M 뜻 · E 예문 · T 예문 뜻 · H 힌트 · S 즐겨찾기</small></div>`
 }
 function grammarFormulaById(fid){
  return grammarPack.formulas.find(f=>f.id===fid)||null
@@ -530,7 +532,8 @@ function speakText(txt,lang,rate=speechPrefs.rate){
  const targetLang=lang||resolveAccent(speechPrefs.accent,speechTurn++)
  const id=seq,u=new SpeechSynthesisUtterance(txt)
  u.lang=targetLang;u.rate=rate
- u.voice=pickVoice(speechSynthesis.getVoices(),targetLang)
+ const voice=pickVoice(speechSynthesis.getVoices(),targetLang)
+ if(voice)u.voice=voice
  u.onerror=()=>{if(seq===id){stop();render();message('음성을 재생하지 못했습니다. 기기의 음성을 확인해 주세요.')}}
  speechSynthesis.speak(u)
 }
@@ -548,7 +551,8 @@ function speak(c,auto=false,rateOverride=null){
    if(!parts.length){if(auto)timer=setTimeout(()=>action('next').catch(fail),1100);return}
    const item=parts.shift(),u=new SpeechSynthesisUtterance(item.text)
    u.lang=item.lang;u.rate=item.rate
-   u.voice=pickVoice(speechSynthesis.getVoices(),item.lang)
+   const voice=pickVoice(speechSynthesis.getVoices(),item.lang)
+   if(voice)u.voice=voice
    u.onend=run;u.onerror=()=>{if(seq===id){stop();render();message('음성을 재생하지 못했습니다. 기기의 음성을 확인해 주세요.')}}
    speechSynthesis.speak(u)
  }
@@ -886,6 +890,8 @@ async function action(a,id){
  case 'sound':if(playing){stop();render()}speak(index.get(id));break
  case 'soundSlow':if(playing){stop();render()}speak(index.get(id),false,0.7);break
  case 'soundExample':if(playing){stop();render()}speakText(index.get(id)?.example);break
+ case 'soundMeaning':if(playing){stop();render()}speakText(buildKoreanMeaningText(index.get(id)),'ko-KR',koreanSpeechRate(speechPrefs));break
+ case 'soundTranslation':if(playing){stop();render()}speakText(buildKoreanTranslationText(index.get(id)),'ko-KR',koreanSpeechRate(speechPrefs));break
  case 'pronCheck':startPronCheck(index.get(id));break
  case 'toggle':if(playing){stop();render()}else speak(current(),true);break
  case 'star':{
@@ -1002,8 +1008,12 @@ document.addEventListener('keydown',async e=>{
      else if(k==='5'||k==='0'){act='pick';arg='?'}
    }
    if(!act){
+     const meaningVisible=Boolean(s.answer||s.mode==='listen'||(s.mode==='flash'&&s.open)||s.mode==='ko')
+     const detailVisible=Boolean(s.answer||s.mode==='listen'||(s.mode==='flash'&&s.open))
      if(k==='r'){act='sound';arg=c.id}
+     else if(k==='m'&&meaningVisible&&buildKoreanMeaningText(c)){act='soundMeaning';arg=c.id}
      else if(k==='e'&&c.example){act='soundExample';arg=c.id}
+     else if(k==='t'&&detailVisible&&buildKoreanTranslationText(c)){act='soundTranslation';arg=c.id}
      else if(k==='h'&&!s.answer&&!s.open&&['cloze','dictation'].includes(s.mode)){act='showHint'}
      else if(k==='s'){act='star';arg=c.id}
    }

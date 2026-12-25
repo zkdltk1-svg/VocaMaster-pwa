@@ -96,8 +96,12 @@ body.focus header{display:none}body.focus main{padding-top:9px;padding-bottom:35
 .cloze-blank{display:inline-block;min-width:5.2em;padding:0 8px;margin:0 2px;border-bottom:2.5px solid var(--green);color:var(--green);font-weight:700;text-align:center;background:#e6f4ee;border-radius:6px 6px 2px 2px}
 .cloze-hit{background:#dcf3e9;color:#0d5240;padding:1px 5px;border-radius:6px;font-weight:700}
 .cloze-hint{margin-top:10px;padding-top:10px;border-top:1px dashed #cddad6;color:var(--sub);font-size:.96rem;text-align:left}
+.meaning-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.meaning-head>div{flex:1;min-width:0}
+.extra-ko{margin-top:2px;font-size:.96rem}
 .example-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.example-head>p{flex:1}
+.example-head>p{flex:1;min-width:0}
+.example-ko{margin-top:6px;align-items:center}
 .chip{width:auto;min-height:36px;padding:6px 12px;font-size:.86rem;border-radius:10px}
 .card:not(.hero) .progress{background:#e2ece8}
 .speech-bar{padding:14px;gap:10px}
