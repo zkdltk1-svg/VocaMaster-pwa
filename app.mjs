@@ -213,6 +213,7 @@ function setup(){
  ${select('src','학습 대상',sources,cfg)}${range(cfg)}
  ${select('count','한 번에 학습할 단어',{5:'5개',10:'10개',20:'20개',30:'30개',50:'50개',100:'100개',99999:'전체'},cfg)}
  ${cfg.src==='weak'?'<small>마지막 답이 오답이거나 누적 오답률이 30% 이상인 단어입니다.</small>':''}
+ ${cfg.mode==='flash'?'<small>10장씩 뜻을 확인한 뒤 객관식으로 테스트합니다. 틀린 단어만 모두 맞힐 때까지 반복합니다.</small>':''}
  ${cfg.mode==='cloze'?'<small>예문 속 표제어 자리를 빈칸으로 가리고 문맥에 맞는 영단어를 고릅니다. 예문이 있는 단어만 출제됩니다.</small>':''}
  <small>조건에 맞는 단어 ${n.toLocaleString()}개</small>
  <button class="primary" data-act="start" ${n?'':'disabled'}>${n?Math.min(n,cfg.count)+'개 학습 시작':'조건을 변경해 주세요'}</button></div>${journey()}</div>`
@@ -339,11 +340,37 @@ function examResultView(){
  }).join('')}</section>`:'<section class="card center"><h3 class="ok">전 문항 정답입니다!</h3></section>'}</div>`
 }
 const current=()=>index.get(p.session.ids[p.session.i])
+function flashBatch(s,start){
+ const list=Array.from({length:Math.min(10,s.ids.length-start)},(_,i)=>start+i)
+ s.batch={list,miss:[],quiz:false,retry:false}
+ s.i=start
+}
+function flashNext(s,move=false){
+ const b=s.batch,pos=b.list.indexOf(s.i),end=Math.min(s.ids.length,Math.floor(s.i/10)*10+10)
+ if(pos+1<b.list.length){
+   if(move)s.i=b.list[pos+1]
+   return b.quiz?'다음 문제':'다음 카드'
+ }
+ if(!b.quiz){
+   if(move){b.quiz=true;shuffle(b.list);s.i=b.list[0]}
+   return '객관식 시작'
+ }
+ if(b.miss.length){
+   const count=b.miss.length
+   if(move){s.batch={list:b.miss,miss:[],quiz:false,retry:true};s.i=b.miss[0]}
+   return '오답 '+count+'장 다시 보기'
+ }
+ if(move){
+   if(end<s.ids.length)flashBatch(s,end)
+   else s.i=end
+ }
+ return end<s.ids.length?'다음 묶음 학습':'학습 결과 보기'
+}
 function prepare(){
  const s=p.session
- s.answer=null;s.open=false;s.options=[];dictationFeedback=null;pronState=null
- if(!['flash','listen','dictation'].includes(s.mode)){
-   s.options=choices(current(),cards,new Set(s.history.flat()))
+ delete s.pick;s.answer=null;s.open=false;s.options=[];dictationFeedback=null;pronState=null
+ if(s.batch?.quiz||!['flash','listen','dictation'].includes(s.mode)){
+   s.options=choices(current(),cards,new Set(s.history.flat()),!!s.batch)
    s.history.push(s.options.filter(k=>k!==current().id))
    s.history=s.history.slice(-5)
  }
@@ -352,6 +379,7 @@ async function begin(a,mode){
  if(!a.length)return message('학습할 단어가 없습니다.')
  if(p.session&&!confirm('진행 중인 학습을 마치고 새로 시작할까요? 채점 기록은 유지됩니다.'))return
  p.session={mode,ids:a.map(c=>c.id),i:0,history:[],wrong:[]}
+ if(mode==='flash')flashBatch(p.session,0)
  prepare();touchSession(p,Date.now());await save(true);go('run');playPrompt()
 }
 function speechControlsBar(){
@@ -368,8 +396,9 @@ function renderDictationDiff(fb){
 }
 function study(){
  const s=p.session,c=current(),heard=['spell','audio','dictation'].includes(s.mode),clozeMode=s.mode==='cloze',dictMode=s.mode==='dictation',en=['ko','spell','cloze'].includes(s.mode)
- const head=`<div class="between">${ib('home','close','홈으로')}<b>${s.wrong.includes(c.id)&&s.ids.indexOf(c.id)<s.i?'오답 재도전':modes[s.mode]}</b><small>${s.i+1} / ${s.ids.length}</small>${star(c)}</div>
- <div class="progress wide"><i style="width:${(s.i+1)*100/s.ids.length}%"></i></div>${readablePrompt(s)?`<button type="button" data-act="autoRead" aria-label="문제 자동 읽기" aria-pressed="${autoRead}" class="${autoRead?'primary':'soft'}" style="justify-self:end;align-self:flex-end;width:auto;min-height:40px;padding:6px 14px;font-size:14px">문제 자동 읽기 ${autoRead?'ON':'OFF'}</button>`:''}`
+ const b=s.batch
+ const head=`<div class="between">${ib('home','close','홈으로')}<b>${b?(b.retry?'오답 ':'')+(b.quiz?'객관식':'카드 학습'):s.wrong.includes(c.id)&&s.ids.indexOf(c.id)<s.i?'오답 재도전':modes[s.mode]}</b><small>${b? (b.list.indexOf(s.i)+1)+' / '+b.list.length:(s.i+1)+' / '+s.ids.length}</small>${star(c)}</div>
+ <div class="progress wide"><i style="width:${b?(b.list.indexOf(s.i)+1)*100/b.list.length:(s.i+1)*100/s.ids.length}%"></i></div>${b?`<small>${Math.floor(s.i/10)+1} / ${Math.ceil(s.ids.length/10)} 묶음 · ${b.quiz?'영어 → 뜻':'뜻을 확인하고 다음 카드로 넘기세요'}</small>`:''}${readablePrompt(s)?`<button type="button" data-act="autoRead" aria-label="문제 자동 읽기" aria-pressed="${autoRead}" class="${autoRead?'primary':'soft'}" style="justify-self:end;align-self:flex-end;width:auto;min-height:40px;padding:6px 14px;font-size:14px">문제 자동 읽기 ${autoRead?'ON':'OFF'}</button>`:''}`
  let body
  const info=`<section class="card">${detail(c)}</section>`
  if(s.mode==='listen')body=info+speechControlsBar()+`<div class="row">${btn('prev','이전')+btn('toggle',playing?'일시정지':'재생','primary')+btn('next',s.i===s.ids.length-1?'종료':'다음')}</div><small>화면을 켠 상태에서 재생하세요. 기기에 영어와 한국어 음성이 필요합니다.</small>`
@@ -377,7 +406,7 @@ function study(){
    const ok=s.answer>=2
    body=`<h2 class="${ok?'ok':'bad'} center">${ok?'정답이에요':'다시 기억해 봐요'}</h2>${dictMode?renderDictationDiff(dictationFeedback):''}${info}
    ${s.options.length?`<details class="card"><summary>${s.pick==='?'?'모르겠음':esc('내 선택 · '+(en?index.get(s.pick).en:index.get(s.pick).ko))} · 보기 해설</summary>${s.options.map(id=>`<p class="${id===c.id?'ok':id===s.pick?'bad':''}">${esc(index.get(id).en)} · ${esc(index.get(id).ko)}</p>`).join('')}</details>`:''}
-   ${btn('next',s.i===s.ids.length-1?'학습 결과 보기':'다음 단어','primary')}`
+   ${btn('next',b?flashNext(s):s.i===s.ids.length-1?'학습 결과 보기':'다음 단어','primary')}`
  }else if(dictMode){
    const hintBox=s.open?`<div class="cloze-hint"><b>${esc(hintPattern(c.en))}</b><br>${esc(c.ko)}</div>`:`<div class="row" style="margin-top:10px;justify-content:center">${btn('showHint','첫 글자·뜻 힌트','soft')}</div>`
    body=`<div class="card center stack"><div class="row" style="justify-content:center">${btn('sound',icon('sound')+' 다시 듣기','soft',c.id)}${btn('soundSlow','0.7x 느리게','outline',c.id)}</div><small>${esc(ACCENTS[speechPrefs.accent])} · ${speechPrefs.rate}x</small>${hintBox}</div>
@@ -385,7 +414,9 @@ function study(){
    <div class="row">${btn('checkDictation','정답 확인','primary')}${btn('giveUpDictation','모르겠음','outline')}</div></form>
    ${btn('fallback','소리가 안 들리면 카드로 전환','muted')}`
  }else if(!s.options.length){
-   body=s.open?info+`<div class="pair">${['모름','어려움','기억함','쉬움'].map((v,i)=>btn('grade',v,i===0?'bad':'soft',i+1)).join('')}</div>`:
+   if(b?.quiz)body='<p>서로 다른 뜻의 보기가 부족합니다. 단어를 더 포함한 단어장으로 학습해 주세요.</p>'+btn('home','홈으로')
+   else if(b&&s.open)body=info+btn('next',flashNext(s),'primary')
+   else body=s.open?info+`<div class="pair">${['모름','어려움','기억함','쉬움'].map((v,i)=>btn('grade',v,i===0?'bad':'soft',i+1)).join('')}</div>`:
    `<div class="card center"><h2 class="word">${esc(c.en)}</h2><div class="row" style="justify-content:center">${audio(c)}${slowAudio(c)}</div></div>${btn('show','뜻 확인하기','primary')}`
  }else if(clozeMode){
    const cl=buildCloze(c)
@@ -946,11 +977,14 @@ async function action(a,id){
    await save(true);render();scrollTo(0,0);break
  }
  case 'pick':case 'grade':{
-   if(!s||s.answer)return
+   if(!s||s.answer||s.batch&&(!s.batch.quiz||a!=='pick'))return
    stop()
    const c=current(),g=a==='grade'?+id:id===c.id?3:1,t=Date.now()
    s.answer=g;s.pick=a==='pick'?id:undefined
-   if(g===1)enqueueRetry(s,c.id)
+   if(g===1&&s.batch){
+     s.batch.miss.push(s.i)
+     if(!s.wrong.includes(c.id))s.wrong.push(c.id)
+   }else if(g===1)enqueueRetry(s,c.id)
    if(round(p)>1){p.visited??={};p.visited[c.id]=true}
    p.rows[c.id]=schedule(row(c),g,t);p.events.push({t,id:c.id,ok:g!==1})
    touchSession(p,t)
@@ -959,7 +993,11 @@ async function action(a,id){
  case 'prev':case 'next':{
    if(!s)return
    const auto=playing
-   stop();s.i=Math.max(0,s.i+(a==='prev'?-1:1))
+   stop()
+   if(s.batch){
+     if(s.batch.quiz?!s.answer:!s.open)return
+     flashNext(s,true)
+   }else s.i=Math.max(0,s.i+(a==='prev'?-1:1))
    if(s.i>=s.ids.length){
      p.session=null;touchSession(p,Date.now());await save(true);go('home')
      const unique=new Set(s.ids).size
@@ -1025,9 +1063,10 @@ document.addEventListener('keydown',async e=>{
    let act=null,arg=''
    if(s.answer){
      if(e.key==='Enter'||e.key===' '){act='next'}
-   }else if(s.mode==='flash'){
+   }else if(s.mode==='flash'&&!s.batch?.quiz){
      if(!s.open&&(e.key===' '||e.key==='Enter')){act='show'}
-     else if(s.open&&['1','2','3','4'].includes(k)){act='grade';arg=k}
+     else if(s.batch&&s.open&&(e.key===' '||e.key==='Enter'))act='next'
+     else if(!s.batch&&s.open&&['1','2','3','4'].includes(k)){act='grade';arg=k}
    }else if(s.options.length){
      if(['1','2','3','4'].includes(k)&&s.options[Number(k)-1]){act='pick';arg=s.options[Number(k)-1]}
      else if(k==='5'||k==='0'){act='pick';arg='?'}

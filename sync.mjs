@@ -195,6 +195,15 @@ function validateSession(s, validIds) {
     fail('응답 완료 세션에 선택 값이 누락되었습니다.')
   }
   const out = { mode: s.mode, ids, i: s.i, history, wrong, options, answer, open }
+  if (s.batch != null) {
+    const {list,miss,quiz,retry}=s.batch
+    const valid=a=>Array.isArray(a)&&a.length<=10&&new Set(a).size===a.length&&
+      a.every(n=>Number.isSafeInteger(n)&&n>=0&&n<ids.length&&Math.floor(n/10)===Math.floor(s.i/10))
+    if(s.mode!=='flash'||!valid(list)||!valid(miss)||!list.includes(s.i)||
+       !miss.every(n=>list.includes(n))||typeof quiz!=='boolean'||typeof retry!=='boolean')
+      fail('유효하지 않은 플래시카드 묶음입니다.')
+    out.batch={list:[...list],miss:[...miss],quiz,retry}
+  }
   if (pick !== undefined) out.pick = pick
   return out
 }

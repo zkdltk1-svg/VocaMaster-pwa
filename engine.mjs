@@ -42,7 +42,7 @@ export function shuffle(a){
 }
 const norm=x=>x.toLowerCase().normalize('NFKC').replace(/[\s\p{P}~]/gu,'')
 const gloss=c=>[c.ko,...c.extra].flatMap(x=>x.split(/[,·;/]/)).map(norm).filter(Boolean)
-export function choices(target,pool,recent){
+export function choices(target,pool,recent,allowPartial=false){
   const words=new Set([norm(target.en)]), meanings=new Set(gloss(target))
   const buckets=Array.from({length:12},()=>[])
   for(const c of pool){
@@ -59,5 +59,5 @@ export function choices(target,pool,recent){
     words.add(key);m.forEach(x=>meanings.add(x));ids.push(c.id)
     if(ids.length===4)return shuffle(ids)
   }
-  return [] // fallback to self-rating
+  return allowPartial&&ids.length>=2?shuffle(ids):[] // fallback to self-rating
 }
