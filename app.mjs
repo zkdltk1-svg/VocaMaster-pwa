@@ -369,7 +369,7 @@ function renderDictationDiff(fb){
 function study(){
  const s=p.session,c=current(),heard=['spell','audio','dictation'].includes(s.mode),clozeMode=s.mode==='cloze',dictMode=s.mode==='dictation',en=['ko','spell','cloze'].includes(s.mode)
  const head=`<div class="between">${ib('home','close','홈으로')}<b>${s.wrong.includes(c.id)&&s.ids.indexOf(c.id)<s.i?'오답 재도전':modes[s.mode]}</b><small>${s.i+1} / ${s.ids.length}</small>${star(c)}</div>
- <div class="progress wide"><i style="width:${(s.i+1)*100/s.ids.length}%"></i></div>`
+ <div class="progress wide"><i style="width:${(s.i+1)*100/s.ids.length}%"></i></div>${readablePrompt(s)?`<button type="button" data-act="autoRead" aria-label="문제 자동 읽기" aria-pressed="${autoRead}" class="${autoRead?'primary':'soft'}" style="justify-self:end;align-self:flex-end;width:auto;min-height:40px;padding:6px 14px;font-size:14px">문제 자동 읽기 ${autoRead?'ON':'OFF'}</button>`:''}`
  let body
  const info=`<section class="card">${detail(c)}</section>`
  if(s.mode==='listen')body=info+speechControlsBar()+`<div class="row">${btn('prev','이전')+btn('toggle',playing?'일시정지':'재생','primary')+btn('next',s.i===s.ids.length-1?'종료':'다음')}</div><small>화면을 켠 상태에서 재생하세요. 기기에 영어와 한국어 음성이 필요합니다.</small>`
@@ -581,8 +581,26 @@ function startPronCheck(c){
  r.onend=()=>{if(recog===r)recog=null}
  try{r.start()}catch{pronState=null;recog=null;message('음성 인식을 시작할 수 없습니다.')}
 }
+const autoReadKey='vm.autoReadPrompt'
+let autoRead=false
+try{autoRead=localStorage.getItem(autoReadKey)==='on'}catch{}
+function readablePrompt(s){
+ return s&&!s.answer&&!s.open&&['en','ko','flash'].includes(s.mode)
+}
+function readPrompt(){
+ const s=p.session
+ if(!autoRead||!readablePrompt(s))return
+ const c=current()
+ if(s.mode==='ko'&&s.options.length)speakText(buildKoreanMeaningText(c),'ko-KR',koreanSpeechRate(speechPrefs))
+ else speak(c)
+}
+function resumeStudy(){
+ go('run')
+ readPrompt()
+}
 function playPrompt(){
  const m=p.session.mode
+ readPrompt()
  if(['audio','spell','listen','dictation'].includes(m))speak(current(),m==='listen')
 }
 function dialog(title,content){
@@ -819,7 +837,7 @@ async function action(a,id){
  }
  case 'install':await install.prompt();install=null;settings();break
  case 'quick':{
-   if(s)return go('run')
+   if(s)return resumeStudy()
    const list=plan(p,daily(p,index),pool({src:'new'}),pool({src:'review'}))
    if(!list.length){
      if(round(p)>1&&pool({src:'remaining'}).length)return begin(pool({src:'remaining'}).slice(0,p.goal),'en')
@@ -835,13 +853,13 @@ async function action(a,id){
  case 'dayInfo':dayInfo(id);break
  case 'dayAll':case 'dayLeft':case 'continuePass':case 'chooseTier':{
    if(modal.open)modal.close()
-   if(a==='continuePass'&&s)return go('run')
+   if(a==='continuePass'&&s)return resumeStudy()
    const [day,tier='']=String(id||'').split('|')
    Object.assign(cfg,{day,tier,mode:'en',src:['dayAll','chooseTier'].includes(a)?'all':'remaining',count:a==='continuePass'?p.goal:99999})
    if(a==='chooseTier')return go('study')
    return begin(pool(cfg).slice(0,cfg.count),'en')
  }
- case 'resume':go('run');break
+ case 'resume':resumeStudy();break
  case 'weak':case 'flash':case 'review':case 'wrong':case 'listen':case 'cloze':case 'dictation':
    Object.assign(cfg,{count:10,day:'',tier:'',src:['flash','listen','cloze','dictation'].includes(a)?'all':a,mode:['flash','listen','cloze','dictation'].includes(a)?a:'en'})
    go('study');break
@@ -887,6 +905,13 @@ async function action(a,id){
  }
  case 'start':return begin(pool(cfg).slice(0,+cfg.count),cfg.mode)
  case 'detail':pronState=null;dialog(dayName(index.get(id).day),detail(index.get(id)));break
+ case 'autoRead':
+   autoRead=!autoRead
+   try{localStorage.setItem(autoReadKey,autoRead?'on':'off')}catch{}
+   if(autoRead)readPrompt()
+   else stop()
+   render()
+   break
  case 'sound':if(playing){stop();render()}speak(index.get(id));break
  case 'soundSlow':if(playing){stop();render()}speak(index.get(id),false,0.7);break
  case 'soundExample':if(playing){stop();render()}speakText(index.get(id)?.example);break
