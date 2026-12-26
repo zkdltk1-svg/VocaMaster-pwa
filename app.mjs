@@ -53,7 +53,7 @@ venue|행사장|The venue is near the station.|행사장은 역 근처에 있습
  return {id:'demo'+i,day:1+Math.floor(i/10),tier:'basic',rank:0,en,ko,example,translation,pos:i<10?'v':'n',extra:[]}
 })
 const tabs={home:'홈',study:'학습',exam:'모의시험',vocab:'단어장',stats:'통계'}
-const modes={en:'영어 → 뜻',ko:'뜻 → 영어',cloze:'예문 빈칸',dictation:'받아쓰기',audio:'듣기 → 뜻',spell:'듣기 → 영어',flash:'플래시카드',listen:'자동 듣기'}
+const modes={en:'영어 → 뜻',delay:'지연 객관식',ko:'뜻 → 영어',cloze:'예문 빈칸',dictation:'받아쓰기',audio:'듣기 → 뜻',spell:'듣기 → 영어',flash:'플래시카드',listen:'자동 듣기'}
 const sources={remaining:'이번 회독 미완료',weak:'취약 단어',new:'새 단어',review:'복습할 단어',wrong:'오답 노트',star:'즐겨찾기',all:'전체 단어',random:'무작위'}
 const levels={basic:'기초',core:'핵심빈출',score_800:'800점',score_900:'900점',idiom:'이디엄'}
 let db,cards,index,p,real,packId=null,sync=null,page='home',timer,notify,seq=0,editRev=0,playing=false,install,locked=false
@@ -213,6 +213,7 @@ function setup(){
  ${select('src','학습 대상',sources,cfg)}${range(cfg)}
  ${select('count','한 번에 학습할 단어',{5:'5개',10:'10개',20:'20개',30:'30개',50:'50개',100:'100개',99999:'전체'},cfg)}
  ${cfg.src==='weak'?'<small>마지막 답이 오답이거나 누적 오답률이 30% 이상인 단어입니다.</small>':''}
+ ${cfg.mode==='delay'?'<small>영어 단어를 보고 뜻을 떠올려 보세요. 3초 뒤에 한국어 보기가 나타납니다.</small>':''}
  ${cfg.mode==='flash'?'<small>10장씩 뜻을 확인한 뒤 객관식으로 테스트합니다. 틀린 단어만 모두 맞힐 때까지 반복합니다.</small>':''}
  ${cfg.mode==='cloze'?'<small>예문 속 표제어 자리를 빈칸으로 가리고 문맥에 맞는 영단어를 고릅니다. 예문이 있는 단어만 출제됩니다.</small>':''}
  <small>조건에 맞는 단어 ${n.toLocaleString()}개</small>
@@ -370,7 +371,7 @@ function prepare(){
  const s=p.session
  delete s.pick;s.answer=null;s.open=false;s.options=[];dictationFeedback=null;pronState=null
  if(s.batch?.quiz||!['flash','listen','dictation'].includes(s.mode)){
-   s.options=choices(current(),cards,new Set(s.history.flat()),!!s.batch)
+   s.options=choices(current(),cards,new Set(s.history.flat()),!!s.batch||s.mode==='delay')
    s.history.push(s.options.filter(k=>k!==current().id))
    s.history=s.history.slice(-5)
  }
@@ -398,7 +399,7 @@ function study(){
  const s=p.session,c=current(),heard=['spell','audio','dictation'].includes(s.mode),clozeMode=s.mode==='cloze',dictMode=s.mode==='dictation',en=['ko','spell','cloze'].includes(s.mode)
  const b=s.batch
  const head=`<div class="between">${ib('home','close','홈으로')}<b>${b?(b.retry?'오답 ':'')+(b.quiz?'객관식':'카드 학습'):s.wrong.includes(c.id)&&s.ids.indexOf(c.id)<s.i?'오답 재도전':modes[s.mode]}</b><small>${b? (b.list.indexOf(s.i)+1)+' / '+b.list.length:(s.i+1)+' / '+s.ids.length}</small>${star(c)}</div>
- <div class="progress wide"><i style="width:${b?(b.list.indexOf(s.i)+1)*100/b.list.length:(s.i+1)*100/s.ids.length}%"></i></div>${b?`<small>${Math.floor(s.i/10)+1} / ${Math.ceil(s.ids.length/10)} 묶음 · ${b.quiz?'영어 → 뜻':'뜻을 확인하고 다음 카드로 넘기세요'}</small>`:''}${readablePrompt(s)?`<button type="button" data-act="autoRead" aria-label="문제 자동 읽기" aria-pressed="${autoRead}" class="${autoRead?'primary':'soft'}" style="justify-self:end;align-self:flex-end;width:auto;min-height:40px;padding:6px 14px;font-size:14px">문제 자동 읽기 ${autoRead?'ON':'OFF'}</button>`:''}`
+ <div class="progress wide"><i style="width:${b?(b.list.indexOf(s.i)+1)*100/b.list.length:(s.i+1)*100/s.ids.length}%"></i></div>${b?`<small>${Math.floor(s.i/10)+1} / ${Math.ceil(s.ids.length/10)} 묶음 · ${b.quiz?'영어 → 뜻':'뜻을 확인하고 다음 카드로 넘기세요'}</small>`:''}${readablePrompt(s)?`<button type="button" data-act="autoRead" aria-label="문제 자동 읽기" aria-pressed="${voiceEnabled(s)}" class="${voiceEnabled(s)?'primary':'soft'}" style="justify-self:end;align-self:flex-end;width:auto;min-height:40px;padding:6px 14px;font-size:14px">문제 자동 읽기 ${voiceEnabled(s)?'ON':'OFF'}</button>`:''}`
  let body
  const info=`<section class="card">${detail(c)}</section>`
  if(s.mode==='listen')body=info+speechControlsBar()+`<div class="row">${btn('prev','이전')+btn('toggle',playing?'일시정지':'재생','primary')+btn('next',s.i===s.ids.length-1?'종료':'다음')}</div><small>화면을 켠 상태에서 재생하세요. 기기에 영어와 한국어 음성이 필요합니다.</small>`
@@ -414,7 +415,7 @@ function study(){
    <div class="row">${btn('checkDictation','정답 확인','primary')}${btn('giveUpDictation','모르겠음','outline')}</div></form>
    ${btn('fallback','소리가 안 들리면 카드로 전환','muted')}`
  }else if(!s.options.length){
-   if(b?.quiz)body='<p>서로 다른 뜻의 보기가 부족합니다. 단어를 더 포함한 단어장으로 학습해 주세요.</p>'+btn('home','홈으로')
+   if(b?.quiz||s.mode==='delay')body='<p>서로 다른 뜻의 보기가 부족합니다. 단어를 더 포함한 단어장으로 학습해 주세요.</p>'+btn('home','홈으로')
    else if(b&&s.open)body=info+btn('next',flashNext(s),'primary')
    else body=s.open?info+`<div class="pair">${['모름','어려움','기억함','쉬움'].map((v,i)=>btn('grade',v,i===0?'bad':'soft',i+1)).join('')}</div>`:
    `<div class="card center"><h2 class="word">${esc(c.en)}</h2><div class="row" style="justify-content:center">${audio(c)}${slowAudio(c)}</div></div>${btn('show','뜻 확인하기','primary')}`
@@ -430,7 +431,8 @@ function study(){
    [...s.options,'?'].map((id,i)=>btn('pick',`<b>${i+1}</b>${id==='?'?'모르겠음':esc(index.get(id).en)}`,'outline option',id)).join('')
  }else{
    body=`<div class="card center">${heard?`<div class="row" style="justify-content:center">${btn('sound',icon('sound')+' 다시 듣기','soft',c.id)}${btn('soundSlow','0.7x','outline',c.id)}</div>`:`<span class="word">${esc(en?c.ko:c.en)}</span> ${en?meaningAudio(c):audio(c)}`}</div>`+
-   [...s.options,'?'].map((id,i)=>btn('pick',`<b>${i+1}</b>${id==='?'?'모르겠음':esc(en?index.get(id).en:index.get(id).ko)}`,'outline option',id)).join('')+
+   (waitingForChoices(s)?`<div class="center" role="status">뜻을 떠올려 보세요 · <b>${recall.seconds}초</b> 후 보기 표시</div>`:
+   [...s.options,'?'].map((id,i)=>btn('pick',`<b>${i+1}</b>${id==='?'?'모르겠음':esc(en?index.get(id).en:index.get(id).ko)}`,'outline option',id)).join(''))+
    (heard?btn('fallback','소리가 안 들리면 카드로 전환','muted'):'')
  }
  return `<div class="narrow stack study">${head+body}<small class="kbd-hint">단축키 · 1~4 선택 · Space/Enter 다음·뜻 보기 · R 발음 · M 뜻 · E 예문 · T 예문 뜻 · H 힌트 · S 즐겨찾기</small></div>`
@@ -544,7 +546,33 @@ function grammarRunView(){
  }
  return `<div class="narrow stack study">${head+body}</div>`
 }
+let recall=null
+function waitingForChoices(s){
+ return s?.mode==='delay'&&!s.answer&&recall?.seconds>0
+}
+function updateRecall(){
+ const s=page==='run'?p.session:null
+ if(s?.mode!=='delay'||s.answer||!s.options.length){
+   clearTimeout(recall?.timer)
+   recall=null
+   return
+ }
+ // Keep the deadline across voice toggles, bookmarks and session copies.
+ const key=JSON.stringify([s.i,s.ids[s.i]])
+ if(recall?.key===key)return
+ clearTimeout(recall?.timer)
+ const state=recall={key,seconds:3,end:performance.now()+3000}
+ function tick(){
+   if(recall!==state)return
+   const left=state.end-performance.now()
+   state.seconds=Math.max(0,Math.ceil(left/1000))
+   if(state.seconds)state.timer=setTimeout(tick,left-(state.seconds-1)*1000)
+   render()
+ }
+ state.timer=setTimeout(tick,1000)
+}
 function render(){
+ updateRecall()
  document.body.classList.toggle('focus',page==='run'||page==='examRun'||page==='grammarRun')
  $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>btn(k,icon(k)+v,page===k||(k==='exam'&&page==='examResult')||(k==='study'&&(page==='grammar'||page==='grammarLesson'||page==='grammarRun'))?'on':'')).join('')
  $('#gear').innerHTML=icon('gear')
@@ -613,14 +641,15 @@ function startPronCheck(c){
  try{r.start()}catch{pronState=null;recog=null;message('음성 인식을 시작할 수 없습니다.')}
 }
 const autoReadKey='vm.autoReadPrompt'
-let autoRead=false
-try{autoRead=localStorage.getItem(autoReadKey)==='on'}catch{}
+let autoRead=null
+try{const pref=localStorage.getItem(autoReadKey);if(pref!==null)autoRead=pref==='on'}catch{}
+function voiceEnabled(s){return autoRead??(s?.mode==='delay')}
 function readablePrompt(s){
- return s&&!s.answer&&!s.open&&['en','ko','flash'].includes(s.mode)
+ return s&&!s.answer&&!s.open&&['en','ko','flash','delay'].includes(s.mode)
 }
 function readPrompt(){
  const s=p.session
- if(!autoRead||!readablePrompt(s))return
+ if(!voiceEnabled(s)||!readablePrompt(s))return
  const c=current()
  if(s.mode==='ko'&&s.options.length)speakText(buildKoreanMeaningText(c),'ko-KR',koreanSpeechRate(speechPrefs))
  else speak(c)
@@ -937,7 +966,7 @@ async function action(a,id){
  case 'start':return begin(pool(cfg).slice(0,+cfg.count),cfg.mode)
  case 'detail':pronState=null;dialog(dayName(index.get(id).day),detail(index.get(id)));break
  case 'autoRead':
-   autoRead=!autoRead
+   autoRead=!voiceEnabled(s)
    try{localStorage.setItem(autoReadKey,autoRead?'on':'off')}catch{}
    if(autoRead)readPrompt()
    else stop()
@@ -977,7 +1006,7 @@ async function action(a,id){
    await save(true);render();scrollTo(0,0);break
  }
  case 'pick':case 'grade':{
-   if(!s||s.answer||s.batch&&(!s.batch.quiz||a!=='pick'))return
+   if(!s||s.answer||waitingForChoices(s)||s.batch&&(!s.batch.quiz||a!=='pick'))return
    stop()
    const c=current(),g=a==='grade'?+id:id===c.id?3:1,t=Date.now()
    s.answer=g;s.pick=a==='pick'?id:undefined
@@ -1067,7 +1096,7 @@ document.addEventListener('keydown',async e=>{
      if(!s.open&&(e.key===' '||e.key==='Enter')){act='show'}
      else if(s.batch&&s.open&&(e.key===' '||e.key==='Enter'))act='next'
      else if(!s.batch&&s.open&&['1','2','3','4'].includes(k)){act='grade';arg=k}
-   }else if(s.options.length){
+   }else if(s.options.length&&!waitingForChoices(s)){
      if(['1','2','3','4'].includes(k)&&s.options[Number(k)-1]){act='pick';arg=s.options[Number(k)-1]}
      else if(k==='5'||k==='0'){act='pick';arg='?'}
    }
